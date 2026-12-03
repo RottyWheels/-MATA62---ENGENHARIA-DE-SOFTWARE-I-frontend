@@ -10,6 +10,7 @@ import {
   type UseFormWatch,
 } from 'react-hook-form'
 
+import { UFS } from '@/shared/lib/validators'
 import { FormTextField } from '@/shared/components/form/FormTextField'
 import { Button } from '@/shared/components/ui/button'
 import { Field, FieldError, FieldLabel, FieldLegend, FieldSet } from '@/shared/components/ui/field'
@@ -36,11 +37,11 @@ type Props = {
 }
 
 /** Id do campo de número gerado pelo `FormTextField` (`campo-` + nome com `-`). */
-const numberInputId = (index: number) => `campo-oabRegistrations-${index}-oab`
+const numberInputId = (index: number) => `campo-oabRegistrations-${index}-number`
 
 /**
  * Inscrições na OAB do advogado (o backend aceita várias: principal, suplementares
- * e de estagiário). Cada número segue o formato `000000/UF` do Figma.
+ * e de estagiário). Número (até 6 dígitos) e UF (lista) ficam em campos separados.
  */
 export function OabRegistrationsField({ control, trigger, watch }: Props) {
   const { fields, append, remove } = useFieldArray({ control, name: 'oabRegistrations' })
@@ -86,17 +87,49 @@ export function OabRegistrationsField({ control, trigger, watch }: Props) {
         {fields.map((item, index) => {
           const position = index + 1
           const first = index === 0
+          const stateId = `campo-oabRegistrations-${index}-state`
           const typeId = `campo-oabRegistrations-${index}-type`
           return (
-            <li key={item.id} className="grid grid-cols-[1fr_8.5rem_auto] items-start gap-2">
+            <li key={item.id} className="grid grid-cols-[1fr_5.5rem_8.5rem_auto] items-start gap-2">
               <FormTextField
                 control={control}
-                name={`oabRegistrations.${index}.oab`}
+                name={`oabRegistrations.${index}.number`}
                 label={first ? 'Número da OAB' : `Número da OAB, inscrição ${position}`}
                 hideLabel={!first}
-                placeholder="000000/UF"
-                autoCapitalize="characters"
-                maxLength={9}
+                placeholder="000000"
+                inputMode="numeric"
+                maxLength={6}
+              />
+              <Controller
+                control={control}
+                name={`oabRegistrations.${index}.state`}
+                render={({ field, fieldState }) => (
+                  <Field data-invalid={fieldState.invalid || undefined}>
+                    <FieldLabel htmlFor={stateId} className={first ? undefined : 'sr-only'}>
+                      {first ? 'UF' : `UF da inscrição ${position}`}
+                    </FieldLabel>
+                    <Select name={field.name} value={field.value} onValueChange={field.onChange}>
+                      <SelectTrigger
+                        id={stateId}
+                        ref={field.ref}
+                        onBlur={field.onBlur}
+                        className="w-full"
+                        aria-invalid={fieldState.invalid || undefined}
+                        aria-describedby={fieldState.error ? `${stateId}-erro` : undefined}
+                      >
+                        <SelectValue placeholder="UF" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {UFS.map(({ sigla, nome }) => (
+                          <SelectItem key={sigla} value={sigla} title={nome}>
+                            {sigla}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <FieldError id={`${stateId}-erro`} errors={[fieldState.error]} />
+                  </Field>
+                )}
               />
               <Controller
                 control={control}

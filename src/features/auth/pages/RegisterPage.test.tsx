@@ -26,7 +26,8 @@ describe('RegisterPage', () => {
 
     await user.click(screen.getByRole('radio', { name: 'Advogado' }))
     expect(screen.getByLabelText('Número da OAB')).toBeInTheDocument()
-    expect(screen.getByLabelText('Número da OAB')).toHaveAttribute('placeholder', '000000/UF')
+    expect(screen.getByLabelText('Número da OAB')).toHaveAttribute('placeholder', '000000')
+    expect(screen.getByRole('combobox', { name: 'UF' })).toBeInTheDocument()
 
     await user.click(screen.getByRole('radio', { name: 'Usuário Comum' }))
     expect(screen.queryByLabelText('Número da OAB')).not.toBeInTheDocument()
@@ -43,14 +44,16 @@ describe('RegisterPage', () => {
     expect(screen.getByLabelText('Número da OAB')).toHaveAttribute('aria-invalid', 'true')
   })
 
-  it('valida o formato da OAB (número/UF)', async () => {
+  it('valida o número da OAB e exige escolher a UF na lista', async () => {
     const { user } = renderRegister()
 
     await user.click(screen.getByRole('radio', { name: 'Advogado' }))
-    await user.type(screen.getByLabelText('Número da OAB'), '12345/XX')
+    await user.type(screen.getByLabelText('Número da OAB'), '000')
     await user.click(screen.getByRole('button', { name: 'Criar conta' }))
 
-    expect(await screen.findByText('Use o formato número/UF, ex.: 12345/BA.')).toBeInTheDocument()
+    expect(await screen.findByText('Use até 6 dígitos, ex.: 12345.')).toBeInTheDocument()
+    expect(screen.getByText('Selecione a UF.')).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: 'UF' })).toHaveAttribute('aria-invalid', 'true')
   })
 
   it('não exige OAB de usuário comum e aplica máscara e validação do CPF', async () => {
@@ -89,7 +92,7 @@ describe('RegisterPage', () => {
     await user.type(screen.getByLabelText('Nome completo'), 'Ana  Souza')
     await user.type(screen.getByLabelText('E-mail'), 'ANA@x.test')
     await user.type(screen.getByLabelText('CPF'), '52998224725')
-    await user.type(screen.getByLabelText('Número da OAB'), '12345/ba')
+    await fillOab(user, 'Número da OAB', '12345/ba')
     await user.type(screen.getByLabelText('Senha'), 'Senha#Forte1')
     await user.type(screen.getByLabelText('Confirmar senha'), 'Senha#Forte1')
     await user.click(screen.getByRole('button', { name: 'Criar conta' }))
@@ -157,7 +160,7 @@ describe('RegisterPage', () => {
     await user.type(screen.getByLabelText('Nome completo'), 'Ana Souza')
     await user.type(screen.getByLabelText('E-mail'), 'ana@x.test')
     await user.type(screen.getByLabelText('CPF'), '52998224725')
-    await user.type(screen.getByLabelText('Número da OAB'), '12345/BA')
+    await fillOab(user, 'Número da OAB', '12345/BA')
     await user.type(screen.getByLabelText('Senha'), 'Senha#Forte1')
     await user.type(screen.getByLabelText('Confirmar senha'), 'Senha#Forte1')
     await user.click(screen.getByRole('button', { name: 'Criar conta' }))
@@ -201,6 +204,14 @@ async function chooseType(user: User, label: string, option: string) {
   await user.click(within(screen.getByRole('listbox')).getByRole('option', { name: option }))
 }
 
+/** Preenche número e UF (`12345/BA`) da inscrição indicada pelo rótulo do número. */
+async function fillOab(user: User, numberLabel: string, value: string) {
+  const [number = '', uf = ''] = value.split('/')
+  const position = /inscrição (\d+)$/.exec(numberLabel)?.[1]
+  await user.type(screen.getByLabelText(numberLabel), number)
+  await chooseType(user, position ? `UF da inscrição ${position}` : 'UF', uf.toUpperCase())
+}
+
 describe('RegisterPage: várias inscrições na OAB', () => {
   it('envia todas as inscrições com o tipo de cada uma', async () => {
     let body: unknown
@@ -213,15 +224,15 @@ describe('RegisterPage: várias inscrições na OAB', () => {
     const { user } = renderRegister()
     await fillLawyer(user)
 
-    await user.type(screen.getByLabelText('Número da OAB'), '12345/ba')
+    await fillOab(user, 'Número da OAB', '12345/ba')
     await user.click(screen.getByRole('button', { name: 'Adicionar inscrição' }))
     // A segunda já começa como suplementar.
     expect(screen.getByRole('combobox', { name: 'Tipo da inscrição 2' })).toHaveTextContent(
       'Suplementar',
     )
-    await user.type(screen.getByLabelText('Número da OAB, inscrição 2'), '999/sp')
+    await fillOab(user, 'Número da OAB, inscrição 2', '999/sp')
     await user.click(screen.getByRole('button', { name: 'Adicionar inscrição' }))
-    await user.type(screen.getByLabelText('Número da OAB, inscrição 3'), '00777/ba')
+    await fillOab(user, 'Número da OAB, inscrição 3', '00777/ba')
     await chooseType(user, 'Tipo da inscrição 3', 'Estagiário')
     await user.click(screen.getByRole('button', { name: 'Criar conta' }))
 
@@ -240,13 +251,13 @@ describe('RegisterPage: várias inscrições na OAB', () => {
     const { user } = renderRegister()
     await fillLawyer(user)
 
-    await user.type(screen.getByLabelText('Número da OAB'), '12345/BA')
+    await fillOab(user, 'Número da OAB', '12345/BA')
     await user.click(screen.getByRole('button', { name: 'Adicionar inscrição' }))
-    await user.type(screen.getByLabelText('Número da OAB, inscrição 2'), '12345/BA')
+    await fillOab(user, 'Número da OAB, inscrição 2', '12345/BA')
     await chooseType(user, 'Tipo da inscrição 2', 'Principal')
     await user.click(screen.getByRole('button', { name: 'Adicionar inscrição' }))
     // Zeros à esquerda não escapam da repetição: 012345/BA é a mesma inscrição.
-    await user.type(screen.getByLabelText('Número da OAB, inscrição 3'), '012345/BA')
+    await fillOab(user, 'Número da OAB, inscrição 3', '012345/BA')
     await chooseType(user, 'Tipo da inscrição 3', 'Principal')
     await user.click(screen.getByRole('button', { name: 'Criar conta' }))
 
@@ -258,9 +269,9 @@ describe('RegisterPage: várias inscrições na OAB', () => {
   it('atualiza os erros entre linhas quando a outra inscrição muda', async () => {
     const { user } = renderRegister()
     await fillLawyer(user)
-    await user.type(screen.getByLabelText('Número da OAB'), '12345/BA')
+    await fillOab(user, 'Número da OAB', '12345/BA')
     await user.click(screen.getByRole('button', { name: 'Adicionar inscrição' }))
-    await user.type(screen.getByLabelText('Número da OAB, inscrição 2'), '999/SP')
+    await fillOab(user, 'Número da OAB, inscrição 2', '999/SP')
     await chooseType(user, 'Tipo da inscrição 2', 'Principal')
     await user.click(screen.getByRole('button', { name: 'Criar conta' }))
     expect(await screen.findByText('Só pode haver uma inscrição principal.')).toBeInTheDocument()
@@ -276,15 +287,15 @@ describe('RegisterPage: várias inscrições na OAB', () => {
   it('remove a repetição quando a primeira linha muda', async () => {
     const { user } = renderRegister()
     await fillLawyer(user)
-    await user.type(screen.getByLabelText('Número da OAB'), '12345/BA')
+    await fillOab(user, 'Número da OAB', '12345/BA')
     await user.click(screen.getByRole('button', { name: 'Adicionar inscrição' }))
-    await user.type(screen.getByLabelText('Número da OAB, inscrição 2'), '12345/BA')
+    await fillOab(user, 'Número da OAB, inscrição 2', '12345/BA')
     await chooseType(user, 'Tipo da inscrição 2', 'Principal')
     await user.click(screen.getByRole('button', { name: 'Criar conta' }))
     expect(await screen.findByText('Inscrição repetida.')).toBeInTheDocument()
 
     await user.clear(screen.getByLabelText('Número da OAB'))
-    await user.type(screen.getByLabelText('Número da OAB'), '54321/BA')
+    await user.type(screen.getByLabelText('Número da OAB'), '54321')
 
     await waitFor(() => expect(screen.queryByText('Inscrição repetida.')).not.toBeInTheDocument())
   })
@@ -295,7 +306,7 @@ describe('RegisterPage: várias inscrições na OAB', () => {
 
     expect(screen.queryByRole('button', { name: /Remover inscrição/ })).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Adicionar inscrição' }))
-    await user.type(screen.getByLabelText('Número da OAB, inscrição 2'), '999/SP')
+    await fillOab(user, 'Número da OAB, inscrição 2', '999/SP')
     await user.click(screen.getByRole('button', { name: 'Remover inscrição 2' }))
 
     expect(screen.queryByLabelText('Número da OAB, inscrição 2')).not.toBeInTheDocument()
@@ -305,11 +316,11 @@ describe('RegisterPage: várias inscrições na OAB', () => {
   it('remover uma linha revalida as outras e devolve o foco para a anterior', async () => {
     const { user } = renderRegister()
     await fillLawyer(user)
-    await user.type(screen.getByLabelText('Número da OAB'), '12345/BA')
+    await fillOab(user, 'Número da OAB', '12345/BA')
     await user.click(screen.getByRole('button', { name: 'Adicionar inscrição' }))
-    await user.type(screen.getByLabelText('Número da OAB, inscrição 2'), '999/SP')
+    await fillOab(user, 'Número da OAB, inscrição 2', '999/SP')
     await user.click(screen.getByRole('button', { name: 'Adicionar inscrição' }))
-    await user.type(screen.getByLabelText('Número da OAB, inscrição 3'), '999/SP')
+    await fillOab(user, 'Número da OAB, inscrição 3', '999/SP')
     await user.click(screen.getByRole('button', { name: 'Criar conta' }))
     expect(await screen.findByText('Inscrição repetida.')).toBeInTheDocument()
 
@@ -348,9 +359,9 @@ describe('RegisterPage: várias inscrições na OAB', () => {
     )
     const { user } = renderRegister()
     await fillLawyer(user)
-    await user.type(screen.getByLabelText('Número da OAB'), '12345/BA')
+    await fillOab(user, 'Número da OAB', '12345/BA')
     await user.click(screen.getByRole('button', { name: 'Adicionar inscrição' }))
-    await user.type(screen.getByLabelText('Número da OAB, inscrição 2'), '999/SP')
+    await fillOab(user, 'Número da OAB, inscrição 2', '999/SP')
     await user.click(screen.getByRole('button', { name: 'Criar conta' }))
 
     expect(await screen.findByText('número inválido')).toBeInTheDocument()
@@ -372,7 +383,7 @@ describe('RegisterPage: várias inscrições na OAB', () => {
     )
     const { user } = renderRegister()
     await fillLawyer(user)
-    await user.type(screen.getByLabelText('Número da OAB'), '12345/BA')
+    await fillOab(user, 'Número da OAB', '12345/BA')
     await user.click(screen.getByRole('button', { name: 'Criar conta' }))
 
     expect(await screen.findAllByText('Inscrição na OAB já cadastrada.')).toHaveLength(2)

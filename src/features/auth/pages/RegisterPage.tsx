@@ -28,13 +28,13 @@ import {
 
 /**
  * Traduz o campo do backend para o formulário:
- * `oabRegistrations[1].number` → `oabRegistrations.1.oab`, `[1].type` → `.1.type`.
+ * `oabRegistrations[1].number` → `oabRegistrations.1.number`, `[1].state` → `.1.state`.
  */
 function resolveOabField(field: string): FieldPath<RegisterFormValues> | undefined {
   const match = /^oabRegistrations\[(\d+)\]\.(number|state|type)$/.exec(field)
   if (match) {
     const index = Number(match[1])
-    return match[2] === 'type' ? `oabRegistrations.${index}.type` : `oabRegistrations.${index}.oab`
+    return `oabRegistrations.${index}.${match[2] as 'number' | 'state' | 'type'}`
   }
   return field.startsWith('oabRegistrations') ? 'oabRegistrations' : undefined
 }

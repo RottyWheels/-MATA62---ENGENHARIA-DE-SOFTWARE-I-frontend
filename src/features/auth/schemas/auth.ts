@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-import { isValidCpf, onlyDigits, parseOab } from '@/shared/lib/validators'
+import { isValidCpf, isValidOabNumber, isValidUf, onlyDigits } from '@/shared/lib/validators'
 
 import type { OabRegistrationType, RegisterRequest } from '../api/types'
 
@@ -81,12 +81,12 @@ export const OAB_REGISTRATION_TYPE_LABELS: Record<OabRegistrationType, string> =
   ESTAGIARIO: 'Estagiário',
 }
 
-type OabRegistrationFormValue = { oab: string; type: OabRegistrationType }
+type OabRegistrationFormValue = { number: string; state: string; type: OabRegistrationType }
 
 export function emptyOabRegistration(
   type: OabRegistrationType = 'PRINCIPAL',
 ): OabRegistrationFormValue {
-  return { oab: '', type }
+  return { number: '', state: '', type }
 }
 
 /** Mesmas regras do `OabValidator` do backend, com o erro no campo certo de cada inscrição. */
@@ -104,23 +104,28 @@ function validateOabRegistrations(registrations: OabRegistrationFormValue[], ctx
   let principals = 0
   registrations.forEach((registration, index) => {
     const path = ['oabRegistrations', index]
-    if (!registration.oab.trim()) {
-      ctx.addIssue({ code: 'custom', path: [...path, 'oab'], message: 'Informe o número da OAB.' })
-      return
-    }
-    const parsed = parseOab(registration.oab)
-    if (!parsed) {
+    const number = registration.number.trim()
+    if (!number) {
       ctx.addIssue({
         code: 'custom',
-        path: [...path, 'oab'],
-        message: 'Use o formato número/UF, ex.: 12345/BA.',
+        path: [...path, 'number'],
+        message: 'Informe o número da OAB.',
       })
-      return
+    } else if (!isValidOabNumber(number)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: [...path, 'number'],
+        message: 'Use até 6 dígitos, ex.: 12345.',
+      })
     }
+    if (!isValidUf(registration.state)) {
+      ctx.addIssue({ code: 'custom', path: [...path, 'state'], message: 'Selecione a UF.' })
+    }
+    if (!number || !isValidOabNumber(number) || !isValidUf(registration.state)) return
     // O backend ignora zeros à esquerda: 00123/BA e 123/BA são a mesma inscrição.
-    const key = `${Number(parsed.numero)}/${parsed.uf}/${registration.type}`
+    const key = `${Number(number)}/${registration.state}/${registration.type}`
     if (seen.has(key)) {
-      ctx.addIssue({ code: 'custom', path: [...path, 'oab'], message: 'Inscrição repetida.' })
+      ctx.addIssue({ code: 'custom', path: [...path, 'number'], message: 'Inscrição repetida.' })
     }
     seen.add(key)
     if (registration.type === 'PRINCIPAL' && ++principals > 1) {
@@ -146,10 +151,12 @@ export const registerSchema = z
     password: newPassword,
     confirmPassword: z.string().min(1, 'Confirme a senha.'),
     cpf: z.string().min(1, 'Informe o CPF.').refine(isValidCpf, 'CPF inválido.'),
-    // Inscrições na OAB, cada uma no formato `000000/UF` (Figma): só aparecem e
+    // Inscrições na OAB, cada uma com número e UF em campos separados: só aparecem e
     // só são obrigatórias para advogado.
     oabRegistrations: z
-      .array(z.object({ oab: z.string(), type: z.enum(OAB_REGISTRATION_TYPES) }))
+      .array(
+        z.object({ number: z.string(), state: z.string(), type: z.enum(OAB_REGISTRATION_TYPES) }),
+      )
       .max(OAB_MAX_REGISTRATIONS, `Informe no máximo ${OAB_MAX_REGISTRATIONS} inscrições.`),
   })
   .superRefine(
@@ -174,8 +181,8 @@ export const registerDefaultValues: RegisterFormValues = {
 }
 
 /**
- * Converte o formulário no corpo da API: CPF só com dígitos e cada OAB `000000/UF`
- * como `{ number, state, type }` (só para advogado).
+ * Converte o formulário no corpo da API: CPF só com dígitos e cada OAB como
+ * `{ number, state, type }` (só para advogado).
  */
 export function toRegisterRequest(values: RegisterFormValues): RegisterRequest {
   const request: RegisterRequest = {
@@ -186,10 +193,9 @@ export function toRegisterRequest(values: RegisterFormValues): RegisterRequest {
     cpf: onlyDigits(values.cpf),
   }
   if (values.type === 'ADVOGADO') {
-    request.oabRegistrations = values.oabRegistrations.flatMap(({ oab, type }) => {
-      const parsed = parseOab(oab)
-      return parsed ? [{ number: parsed.numero, state: parsed.uf, type }] : []
-    })
+    request.oabRegistrations = values.oabRegistrations.flatMap(({ number, state, type }) =>
+      isValidUf(state) ? [{ number: number.trim(), state, type }] : [],
+    )
   }
   return request
 }
