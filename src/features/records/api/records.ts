@@ -1,7 +1,8 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 
-import { customInstance, type ErrorType } from '@/shared/api/http'
+import { customInstance, http, type ErrorType } from '@/shared/api/http'
 import type { ProblemDetail } from '@/shared/api/problem-detail'
+import { filenameFromDisposition } from '@/shared/lib/download'
 
 import { RECORDS_ENDPOINTS } from './endpoints'
 import type { Page, RecordDetails, RecordStatus, RecordSummary, RecordsQuery } from './types'
@@ -21,14 +22,15 @@ export const getRecords = (query: RecordsQuery, signal?: AbortSignal) =>
 export const getRecord = (id: string, signal?: AbortSignal) =>
   customInstance<RecordDetails>({ url: RECORDS_ENDPOINTS.detail(id), method: 'GET', signal })
 
-/** Baixa um arquivo do registro (relatório em PDF ou pacote ZIP). */
-export const getRecordFile = (kind: 'report' | 'export', id: string, signal?: AbortSignal) =>
-  customInstance<Blob>({
-    url: kind === 'report' ? RECORDS_ENDPOINTS.report(id) : RECORDS_ENDPOINTS.export(id),
-    method: 'GET',
+/** Baixa o ZIP do registro; `filename` vem do `Content-Disposition`. */
+export async function getRecordExport(id: string, signal?: AbortSignal) {
+  const response = await http.get<Blob>(RECORDS_ENDPOINTS.export(id).replace(/^\/api/, ''), {
     responseType: 'blob',
     signal,
   })
+  const header = response.headers['content-disposition'] as string | undefined
+  return { blob: response.data, filename: filenameFromDisposition(header) }
+}
 
 export const getRecordsQueryKey = (query: RecordsQuery = {}) => ['records', 'list', query] as const
 export const getRecordQueryKey = (id: string) => ['records', 'detail', id] as const
@@ -45,12 +47,10 @@ export function useRecords(query: RecordsQuery) {
 /** Intervalo de consulta enquanto o registro ainda não terminou. */
 export const RECORD_POLL_MS = 5_000
 
-export const isRecordPending = (status: RecordStatus | undefined) =>
-  status === 'EM_ANDAMENTO' || status === 'PROCESSANDO'
+export const isRecordPending = (status: RecordStatus | undefined) => status === 'EM_ANDAMENTO'
 
 /**
- * Detalhes de um registro; consulta de novo enquanto ele estiver em andamento ou
- * processando. `poll: false` mantém os dados sem novas consultas (painel fechando).
+ * Detalhes de um registro; consulta de novo enquanto ele estiver em andamento. `poll: false` mantém os dados sem novas consultas (painel fechando).
  */
 export function useRecord(id: string | undefined, { poll = true }: { poll?: boolean } = {}) {
   return useQuery<RecordDetails, RecordsError>({

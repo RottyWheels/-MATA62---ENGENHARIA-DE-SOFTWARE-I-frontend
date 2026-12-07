@@ -6,9 +6,11 @@ import { pageNumbers } from './pagination'
 
 describe('filtros da lista', () => {
   it('lê a URL e ignora valores inválidos', () => {
-    expect(readFilters(new URLSearchParams('q= loja &status=FALHOU&periodo=7d&pagina=3'))).toEqual({
+    expect(
+      readFilters(new URLSearchParams('q= loja &status=INTERROMPIDO&periodo=7d&pagina=3')),
+    ).toEqual({
       q: 'loja',
-      status: 'FALHOU',
+      status: 'INTERROMPIDO',
       periodo: '7d',
       pagina: 3,
     })
@@ -31,12 +33,15 @@ describe('filtros da lista', () => {
 
   it('converte em consulta da API, com o período a partir do início do dia', () => {
     const now = new Date(2026, 10, 13, 15, 30)
-    const query = toRecordsQuery({ q: 'loja', status: 'FALHOU', periodo: '7d', pagina: 2 }, now)
+    const query = toRecordsQuery(
+      { q: 'loja', status: 'INTERROMPIDO', periodo: '7d', pagina: 2 },
+      now,
+    )
     expect(query).toEqual({
       page: 1,
       size: 10,
       q: 'loja',
-      status: 'FALHOU',
+      status: 'INTERROMPIDO',
       from: new Date(2026, 10, 6).toISOString(),
     })
   })
@@ -60,7 +65,9 @@ describe('detalhes', () => {
       name: 'x',
       kind,
       sizeBytes: 1,
-      sha256: null,
+      sha256: 'abc',
+      position: 1,
+      pageUrl: 'https://exemplo.com',
       capturedAt: '2026-11-12T12:00:00Z',
     })
     expect(describeFiles([file('IMAGEM'), file('IMAGEM'), file('VIDEO')])).toEqual({

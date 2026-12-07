@@ -74,7 +74,7 @@ describe('PaymentStatusPage', () => {
     expect(screen.getByText('Mercado Pago')).toBeInTheDocument()
     expect(screen.getByText('100')).toBeInTheDocument()
     expect(screen.getByText('Aprovado em')).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Novo registro' })).toHaveAttribute(
+    expect(await screen.findByRole('link', { name: 'Novo registro' })).toHaveAttribute(
       'href',
       '/capturas/nova',
     )
@@ -86,7 +86,7 @@ describe('PaymentStatusPage', () => {
 
     expect(await screen.findByText('Pagamento recusado')).toBeInTheDocument()
     expect(screen.getByText('Recusado em')).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Tentar novamente' })).toHaveAttribute(
+    expect(await screen.findByRole('link', { name: 'Tentar novamente' })).toHaveAttribute(
       'href',
       '/creditos',
     )

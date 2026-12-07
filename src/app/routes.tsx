@@ -1,6 +1,7 @@
 import { redirect, type RouteObject } from 'react-router'
 
 import { RedirectIfAuthenticated, RequireAuth } from '@/features/auth'
+import { RequirePermission } from '@/features/organizations'
 import { FullPageLoader } from '@/shared/components/FullPageLoader'
 
 import { RouteErrorPage } from './pages/RouteErrorPage'
@@ -101,18 +102,23 @@ export const routes: RouteObject[] = [
                 }),
               },
               {
-                path: 'capturas/nova',
-                lazy: async () => ({
-                  Component: (await import('@/features/capture/pages/NewCapturePage'))
-                    .NewCapturePage,
-                }),
-              },
-              {
-                path: 'capturas/:id/sessao',
-                lazy: async () => ({
-                  Component: (await import('@/features/capture/pages/CaptureSessionPage'))
-                    .CaptureSessionPage,
-                }),
+                element: <RequirePermission permission="CRIAR_REGISTROS" />,
+                children: [
+                  {
+                    path: 'capturas/nova',
+                    lazy: async () => ({
+                      Component: (await import('@/features/capture/pages/NewCapturePage'))
+                        .NewCapturePage,
+                    }),
+                  },
+                  {
+                    path: 'capturas/:id/sessao',
+                    lazy: async () => ({
+                      Component: (await import('@/features/capture/pages/CaptureSessionPage'))
+                        .CaptureSessionPage,
+                    }),
+                  },
+                ],
               },
               {
                 // Uma rota só, com o id opcional: abrir e fechar o painel de detalhes

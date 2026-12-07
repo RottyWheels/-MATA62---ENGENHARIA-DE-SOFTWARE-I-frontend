@@ -39,9 +39,11 @@ export type Capture = {
   recordings: number
   /** Registro criado ao concluir (`POST /finish`). */
   recordId: string | null
+  recordNumber: number | null
 }
 
 export type FinishCaptureResponse = {
-  /** Número do registro, que fica `PROCESSANDO` até os hashes ficarem prontos. */
+  /** Registro criado, que fica `EM_ANDAMENTO` até os arquivos ficarem prontos. */
   recordId: string
+  recordNumber: number
 }

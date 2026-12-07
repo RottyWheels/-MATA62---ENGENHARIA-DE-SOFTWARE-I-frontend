@@ -1,6 +1,12 @@
 import axios, { isAxiosError, type AxiosError, type AxiosRequestConfig } from 'axios'
 import { toast } from 'sonner'
 
+import {
+  getDisplayedOrganizationId,
+  notifyStaleOrganization,
+  ORGANIZATION_HEADER,
+  setDisplayedOrganizationId,
+} from './active-organization'
 import { queryClient } from './query-client'
 
 /**
@@ -24,6 +30,15 @@ declare module 'axios' {
     skipGlobalErrorHandler?: boolean
   }
 }
+
+// `/organizations` fica de fora: é por ali que uma aba desatualizada se corrige.
+http.interceptors.request.use((config) => {
+  const id = getDisplayedOrganizationId()
+  if (id && !config.url?.replace(/^\/api/, '').startsWith('/organizations')) {
+    config.headers.set(ORGANIZATION_HEADER, id)
+  }
+  return config
+})
 
 export const LOGIN_PATH = '/login'
 
@@ -61,9 +76,9 @@ export function buildLoginRedirect(location: Pick<Location, 'pathname' | 'search
  */
 const HANDLED_FORBIDDEN_CODES = new Set(['EMAIL_NAO_CONFIRMADO'])
 
-function isHandledForbidden(data: unknown) {
-  if (typeof data !== 'object' || data === null || !('code' in data)) return false
-  return typeof data.code === 'string' && HANDLED_FORBIDDEN_CODES.has(data.code)
+function errorCode(data: unknown) {
+  if (typeof data !== 'object' || data === null || !('code' in data)) return undefined
+  return typeof data.code === 'string' ? data.code : undefined
 }
 
 export function handleHttpError(error: unknown) {
@@ -75,14 +90,32 @@ export function handleHttpError(error: unknown) {
   if (status === 401) {
     if (isAuthEndpoint(error.config?.url)) return
     queryClient.clear()
+    setDisplayedOrganizationId(undefined)
     if (window.location.pathname !== LOGIN_PATH) {
       onUnauthorized(buildLoginRedirect(window.location))
     }
     return
   }
 
+  const code = errorCode(error.response?.data)
+
+  // Pelo código, com qualquer status: o backend ainda não define este erro.
+  if (code === 'ORGANIZACAO_ATIVA_ALTERADA') {
+    notifyStaleOrganization('changed')
+    return
+  }
+
   if (status === 403) {
-    if (isHandledForbidden(error.response?.data)) return
+    if (code && HANDLED_FORBIDDEN_CODES.has(code)) return
+    // Sem permissão não é sessão expirada: ninguém é deslogado.
+    if (code === 'PERMISSAO_NEGADA') {
+      toast.error('Sem permissão', {
+        id: 'http-403',
+        description: 'Seu papel na organização ativa não permite esta ação.',
+      })
+      notifyStaleOrganization('permission')
+      return
+    }
     toast.error('Acesso negado', {
       id: 'http-403',
       description: 'Você não tem permissão para realizar esta ação.',
@@ -101,9 +134,22 @@ export function handleHttpError(error: unknown) {
   }
 }
 
+/** Num download (`responseType: 'blob'`), o JSON de erro chega como Blob: converte de volta. */
+async function readBlobError(error: unknown) {
+  if (!isAxiosError(error) || !error.response) return
+  const data: unknown = error.response.data
+  if (!(data instanceof Blob) || !data.type.includes('json')) return
+  try {
+    error.response.data = JSON.parse(await data.text())
+  } catch {
+    // Corpo ilegível: segue como erro sem `code`.
+  }
+}
+
 http.interceptors.response.use(
   (response) => response,
-  (error: unknown) => {
+  async (error: unknown) => {
+    await readBlobError(error)
     handleHttpError(error)
     return Promise.reject(error)
   },

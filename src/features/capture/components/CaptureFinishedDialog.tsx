@@ -1,6 +1,8 @@
 import { CheckIcon } from 'lucide-react'
 import { Link } from 'react-router'
 
+import { usePermission } from '@/features/organizations'
+import { formatRecordNumber } from '@/features/records'
 import { Button } from '@/shared/components/ui/button'
 import {
   Dialog,
@@ -25,6 +27,7 @@ type Props = {
 
 /** Registro concluído (canvas: "Novo Registro · enviado para processamento"). */
 export function CaptureFinishedDialog({ capture, open, onOpenChange, balance }: Props) {
+  const canCreate = usePermission('CRIAR_REGISTROS')
   const credits = `${formatNumber(capture.cost)}${balance !== undefined ? ` (saldo: ${formatNumber(balance)})` : ''}`
 
   return (
@@ -47,7 +50,9 @@ export function CaptureFinishedDialog({ capture, open, onOpenChange, balance }: 
         <dl className="grid grid-cols-2 gap-3 rounded-md bg-muted/60 p-4 text-sm">
           <div className="flex flex-col gap-0.5">
             <dt className="text-muted-foreground">Registro</dt>
-            <dd className="font-mono">{capture.recordId ? `#${capture.recordId}` : '—'}</dd>
+            <dd className="font-mono">
+              {capture.recordNumber ? formatRecordNumber(capture.recordNumber) : '—'}
+            </dd>
           </div>
           <div className="flex flex-col gap-0.5">
             <dt className="text-muted-foreground">Arquivos</dt>
@@ -61,16 +66,18 @@ export function CaptureFinishedDialog({ capture, open, onOpenChange, balance }: 
             <dt className="text-muted-foreground">Status</dt>
             <dd>
               <span className="inline-flex rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-medium text-amber-800">
-                Processando
+                Em andamento
               </span>
             </dd>
           </div>
         </dl>
 
         <DialogFooter>
-          <Button asChild variant="secondary">
-            <Link to="/capturas/nova">Novo registro</Link>
-          </Button>
+          {canCreate && (
+            <Button asChild variant="secondary">
+              <Link to="/capturas/nova">Novo registro</Link>
+            </Button>
+          )}
           {capture.recordId && (
             <Button asChild>
               <Link to={`/registros/${capture.recordId}`}>Ver registro</Link>

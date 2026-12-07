@@ -70,7 +70,9 @@ describe('PurchasePage', () => {
     for (const pkg of MOCK_PACKAGES) {
       expect(await screen.findByRole('heading', { name: pkg.name })).toBeInTheDocument()
     }
-    expect(await screen.findByText('Saldo de créditos atual: 10')).toBeInTheDocument()
+    expect(
+      await screen.findByText('Saldo de créditos da organização ativa: 10'),
+    ).toBeInTheDocument()
     await waitFor(() => expect(screen.getByLabelText('Nome completo')).toHaveValue('Usuária Demo'))
     expect(screen.getByLabelText('E-mail')).toHaveValue('demo@veridt.test')
     // O backend não devolve o CPF em /api/me: o usuário digita.
@@ -124,7 +126,9 @@ describe('PurchasePage', () => {
       await within(dialog).findByText('Pagamento aprovado', {}, { timeout: 6000 }),
     ).toBeInTheDocument()
     // 10 do usuário de demonstração + 50 do pacote Médio.
-    expect(await screen.findByText('Saldo de créditos atual: 60')).toBeInTheDocument()
+    expect(
+      await screen.findByText('Saldo de créditos da organização ativa: 60'),
+    ).toBeInTheDocument()
   }, 15_000)
 
   it('repetir o mesmo pedido (ex.: após falha de rede) reusa a chave; outro pedido ganha outra', async () => {

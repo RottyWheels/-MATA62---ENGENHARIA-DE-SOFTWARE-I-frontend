@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 
 import { useMe, type OabRegistration, type User } from '@/features/auth'
 import { useBalance, usePayments, type PaymentStatus } from '@/features/credits'
+import { usePermission } from '@/features/organizations'
 import { PageHeader } from '@/shared/components/page/PageHeader'
 import { Alert, AlertDescription, AlertTitle } from '@/shared/components/ui/alert'
 import { Button } from '@/shared/components/ui/button'
@@ -131,6 +132,7 @@ function PersonalData({ me }: { me: User | undefined }) {
 
 function BalanceCard() {
   const balance = useBalance()
+  const canBuy = usePermission('COMPRAR_CREDITOS')
 
   return (
     <Card className="bg-sidebar text-sidebar-foreground ring-0">
@@ -140,7 +142,7 @@ function BalanceCard() {
           Saldo Atual
         </CardTitle>
         <CardDescription className="text-sidebar-foreground/80">
-          Créditos disponíveis para novos registros
+          Créditos da organização ativa
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-1 flex-col justify-between gap-4">
@@ -169,9 +171,11 @@ function BalanceCard() {
             </span>
           </p>
         )}
-        <Button asChild variant="secondary" className="w-full">
-          <Link to="/creditos">Comprar mais créditos</Link>
-        </Button>
+        {canBuy && (
+          <Button asChild variant="secondary" className="w-full">
+            <Link to="/creditos">Comprar mais créditos</Link>
+          </Button>
+        )}
       </CardContent>
     </Card>
   )
@@ -179,6 +183,7 @@ function BalanceCard() {
 
 function PurchaseHistory() {
   const payments = usePayments(PAYMENTS_PARAMS)
+  const canBuy = usePermission('COMPRAR_CREDITOS')
   const items = payments.data?.items ?? []
 
   return (
@@ -186,6 +191,7 @@ function PurchaseHistory() {
       <h2 id="historico-compras" className="text-lg font-semibold">
         Histórico de Compras de Créditos
       </h2>
+      <p className="text-sm text-muted-foreground">Compras da organização ativa.</p>
 
       {payments.isError ? (
         <LoadError
@@ -229,15 +235,17 @@ function PurchaseHistory() {
                         <ReceiptTextIcon className="size-6" />
                       </span>
                       <p className="text-base font-semibold text-foreground">
-                        Você ainda não comprou créditos
+                        A organização ativa ainda não comprou créditos
                       </p>
                       <p className="text-sm text-muted-foreground">
                         As compras de pacotes aparecem aqui, com a data, o valor e o status do
                         pagamento.
                       </p>
-                      <Button asChild className="mt-1">
-                        <Link to="/creditos">Comprar créditos</Link>
-                      </Button>
+                      {canBuy && (
+                        <Button asChild className="mt-1">
+                          <Link to="/creditos">Comprar créditos</Link>
+                        </Button>
+                      )}
                     </div>
                   </TableCell>
                 </TableRow>
@@ -281,7 +289,7 @@ export function ProfilePage() {
     <>
       <PageHeader
         title="Meu Perfil"
-        description="Seus dados pessoais, saldo e histórico de compras de créditos."
+        description="Seus dados pessoais e o saldo e as compras da organização ativa."
         actions={
           <Button
             variant="outline"

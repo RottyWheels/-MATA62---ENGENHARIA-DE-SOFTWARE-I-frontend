@@ -2,14 +2,20 @@ import { screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { corruptMockRecord, mockRecordId } from '@/mocks/handlers/records'
 import { server } from '@/mocks/server'
+import { http as api } from '@/shared/api/http'
 import { saveBlob } from '@/shared/lib/download'
 import { renderRoutes } from '@/test/render'
 import { loginAsDemo } from '@/test/session'
+import { MOCK_INSTITUTION_ID } from '@/mocks/handlers/organizations'
 
 import { RecordsPage } from './RecordsPage'
 
-vi.mock('@/shared/lib/download', () => ({ saveBlob: vi.fn() }))
+vi.mock('@/shared/lib/download', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/shared/lib/download')>()),
+  saveBlob: vi.fn(),
+}))
 
 const routes = [
   // Como em src/app/routes.tsx: uma rota só, com o id opcional.
@@ -36,7 +42,7 @@ describe('RecordsPage', () => {
 
     expect(await screen.findByText('Mostrando 1–10 de 25 registros')).toBeInTheDocument()
     expect(rows()).toHaveLength(10)
-    expect(within(rows()[0]!).getByText('Processando')).toBeInTheDocument()
+    expect(within(rows()[0]!).getByText('Em andamento')).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Página 3' }))
 
@@ -50,12 +56,12 @@ describe('RecordsPage', () => {
     const { user, router } = renderRoutes(routes, '/registros?pagina=2')
     await screen.findByText('Mostrando 11–20 de 25 registros')
 
-    await chooseOption(user, 'Status', 'Falhou')
+    await chooseOption(user, 'Status', 'Interrompido')
 
     expect(await screen.findByText('Mostrando 1–2 de 2 registros')).toBeInTheDocument()
-    expect(rows().every((row) => within(row).queryByText('Falhou'))).toBe(true)
+    expect(rows().every((row) => within(row).queryByText('Interrompido'))).toBe(true)
     // Mudar o filtro volta para a primeira página.
-    expect(router.state.location.search).toBe('?status=FALHOU')
+    expect(router.state.location.search).toBe('?status=INTERROMPIDO')
   })
 
   it('busca pelo título ou pela URL depois de uma pausa na digitação', async () => {
@@ -91,8 +97,10 @@ describe('RecordsPage', () => {
     )
     const { user } = renderRoutes(routes, '/registros')
 
-    expect(await screen.findByText('Você ainda não fez nenhum registro')).toBeInTheDocument()
-    await user.click(screen.getByRole('link', { name: 'Fazer o primeiro registro' }))
+    expect(
+      await screen.findByText('A organização ativa ainda não tem registros'),
+    ).toBeInTheDocument()
+    await user.click(await screen.findByRole('link', { name: 'Fazer o primeiro registro' }))
     expect(await screen.findByText('novo registro')).toBeInTheDocument()
   })
 
@@ -141,7 +149,7 @@ describe('Painel de detalhes do registro', () => {
   })
 
   it('por link direto, fechar leva para a lista', async () => {
-    const { user, router } = renderRoutes(routes, '/registros/000127')
+    const { user, router } = renderRoutes(routes, `/registros/${mockRecordId(127)}`)
     const sheet = await screen.findByRole('dialog', { name: 'Registro #000127' })
     await within(sheet).findByText('Publicação ofensiva em rede social')
 
@@ -150,59 +158,62 @@ describe('Painel de detalhes do registro', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe('/registros'))
   })
 
-  it('registro processando: hashes pendentes e ações desativadas', async () => {
-    renderRoutes(routes, '/registros/000128')
+  it('registro em andamento: relatório e exportação desativados', async () => {
+    renderRoutes(routes, `/registros/${mockRecordId(128)}`)
     const sheet = await screen.findByRole('dialog', { name: 'Registro #000128' })
 
-    expect(await within(sheet).findByText('Registro em processamento')).toBeInTheDocument()
-    expect(
-      within(sheet).getByText('Os hashes aparecem aqui quando o processamento terminar.'),
-    ).toBeInTheDocument()
+    expect(within(sheet).getByText('Registro em andamento')).toBeInTheDocument()
     expect(within(sheet).getByRole('button', { name: 'Gerar relatório' })).toBeDisabled()
-    expect(within(sheet).getByRole('button', { name: 'Fazer download (.zip)' })).toBeDisabled()
+    expect(await within(sheet).findByRole('button', { name: 'Exportar ZIP' })).toBeDisabled()
   })
 
-  it('registro que falhou mostra o motivo e o crédito devolvido', async () => {
-    renderRoutes(routes, '/registros/000125')
+  it('registro interrompido pode ser exportado', async () => {
+    renderRoutes(routes, `/registros/${mockRecordId(125)}`)
     const sheet = await screen.findByRole('dialog', { name: 'Registro #000125' })
 
-    expect(await within(sheet).findByText('O registro falhou')).toBeInTheDocument()
-    expect(within(sheet).getByText(/crédito usado foi devolvido/)).toBeInTheDocument()
+    expect(within(sheet).getByText('Registro interrompido')).toBeInTheDocument()
+    expect(await within(sheet).findByRole('button', { name: 'Exportar ZIP' })).toBeEnabled()
   })
 
-  it('registro inexistente', async () => {
-    renderRoutes(routes, '/registros/999999')
+  it('registro inexistente (ou de outra organização)', async () => {
+    renderRoutes(routes, `/registros/${mockRecordId(202)}`)
 
     expect(await screen.findByText('Registro não encontrado')).toBeInTheDocument()
   })
 
-  it('gera a prévia do relatório, baixa o PDF e o .zip', async () => {
-    const { user } = renderRoutes(routes, '/registros/000127')
+  it('baixa o .zip com o nome do servidor; o relatório fica "em breve"', async () => {
+    const { user } = renderRoutes(routes, `/registros/${mockRecordId(127)}`)
     const sheet = await screen.findByRole('dialog', { name: 'Registro #000127' })
-    await within(sheet).findByText('Integridade dos arquivos (SHA-256)')
 
-    await user.click(within(sheet).getByRole('button', { name: 'Fazer download (.zip)' }))
+    expect(within(sheet).getByRole('button', { name: 'Gerar relatório' })).toBeDisabled()
+    expect(within(sheet).getByText('Relatório em breve.')).toBeInTheDocument()
+    await user.click(await within(sheet).findByRole('button', { name: 'Exportar ZIP' }))
+
     await waitFor(() =>
       expect(saveBlob).toHaveBeenCalledWith(expect.any(Blob), 'registro-000127.zip'),
     )
+  })
 
-    await user.click(within(sheet).getByRole('button', { name: 'Gerar relatório' }))
-    const report = await screen.findByRole('dialog', { name: 'Relatório do registro #000127' })
-    expect(within(report).getAllByText(/UTC$/).length).toBeGreaterThan(0)
-    await user.click(within(report).getByRole('button', { name: 'Baixar PDF' }))
-    await waitFor(() =>
-      expect(saveBlob).toHaveBeenCalledWith(expect.any(Blob), 'registro-000127.pdf'),
-    )
+  it('integridade violada é um erro grave, sem tentar de novo', async () => {
+    corruptMockRecord(mockRecordId(127))
+    const { user } = renderRoutes(routes, `/registros/${mockRecordId(127)}`)
+    const sheet = await screen.findByRole('dialog', { name: 'Registro #000127' })
 
-    // Esc fecha só o relatório; o segundo Esc fecha o painel.
-    await user.keyboard('{Escape}')
-    await waitFor(() =>
-      expect(screen.queryByRole('dialog', { name: /Relatório/ })).not.toBeInTheDocument(),
-    )
-    expect(screen.getByRole('dialog', { name: 'Registro #000127' })).toBeInTheDocument()
-    // O foco volta para o botão que abriu o relatório.
-    expect(screen.getByRole('button', { name: 'Gerar relatório' })).toHaveFocus()
-    await user.keyboard('{Escape}')
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    await user.click(await within(sheet).findByRole('button', { name: 'Exportar ZIP' }))
+
+    expect(await within(sheet).findByText('Integridade violada')).toBeInTheDocument()
+    expect(within(sheet).getByRole('button', { name: 'Exportar ZIP' })).toBeDisabled()
+    expect(within(sheet).queryByText(/tente/i)).not.toBeInTheDocument()
+    expect(saveBlob).not.toHaveBeenCalled()
+  })
+
+  it('papel Consulta exporta, mas não cria registro', async () => {
+    await api.put('/organizations/active', { organizationId: MOCK_INSTITUTION_ID })
+    renderRoutes(routes, '/registros')
+
+    expect(
+      await screen.findByText('A organização ativa ainda não tem registros'),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /registro/i })).not.toBeInTheDocument()
   })
 })

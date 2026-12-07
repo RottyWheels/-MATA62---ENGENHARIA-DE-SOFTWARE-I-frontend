@@ -20,7 +20,7 @@ import { formatFileSize } from '@/shared/lib/format'
 import { isRecordPending, useRecord } from '../api/records'
 import type { RecordDetails } from '../api/types'
 import { describeFiles, formatRecordTime } from '../lib/details'
-import { formatRecordId } from '../lib/status'
+import { formatRecordNumber } from '../lib/status'
 import { RecordDownloads } from './RecordDownloads'
 import { RecordStatusBadge } from './RecordStatusBadge'
 
@@ -70,7 +70,10 @@ export function RecordDetailsSheet({ id, closeTo }: Props) {
       >
         <SheetHeader className="p-6 pb-4">
           <SheetTitle className="text-xl">
-            Registro <span className="font-mono">{shownId ? formatRecordId(shownId) : ''}</span>
+            Registro{' '}
+            <span className="font-mono">
+              {record.data ? formatRecordNumber(record.data.number) : ''}
+            </span>
           </SheetTitle>
           <SheetDescription>Visualize os detalhes do registro abaixo.</SheetDescription>
         </SheetHeader>
@@ -106,7 +109,7 @@ export function RecordDetailsSheet({ id, closeTo }: Props) {
 
         {record.data && (
           <SheetFooter className="border-t p-6">
-            <RecordDownloads record={record.data} />
+            <RecordDownloads key={record.data.id} record={record.data} />
           </SheetFooter>
         )}
       </SheetContent>
@@ -140,20 +143,18 @@ function RecordDetailsBody({ record }: { record: RecordDetails }) {
       {isRecordPending(record.status) && (
         <Alert role="status">
           <ClockIcon />
-          <AlertTitle>Registro em processamento</AlertTitle>
+          <AlertTitle>Registro em andamento</AlertTitle>
           <AlertDescription>
-            Os arquivos estão sendo preparados. Você receberá um e-mail quando o registro estiver
-            concluído; este painel se atualiza sozinho.
+            A captura ainda não terminou; este painel se atualiza sozinho.
           </AlertDescription>
         </Alert>
       )}
-      {record.status === 'FALHOU' && (
+      {record.status === 'INTERROMPIDO' && (
         <Alert variant="destructive">
           <CircleAlertIcon />
-          <AlertTitle>O registro falhou</AlertTitle>
+          <AlertTitle>Registro interrompido</AlertTitle>
           <AlertDescription>
-            {record.failureReason ?? 'Não foi possível concluir o registro.'}
-            {record.creditRefunded && ' O crédito usado foi devolvido ao seu saldo.'}
+            A captura parou antes de concluir. As partes já salvas continuam disponíveis.
           </AlertDescription>
         </Alert>
       )}
@@ -187,9 +188,9 @@ function RecordDetailsBody({ record }: { record: RecordDetails }) {
           <h3 id="hashes-titulo" className="text-sm font-semibold">
             Integridade dos arquivos (SHA-256)
           </h3>
-          {record.files.every((f) => f.sha256 === null) ? (
+          {record.files.every((f) => !f.sha256) ? (
             <p className="rounded-md border border-dashed p-3 text-sm text-muted-foreground">
-              Os hashes aparecem aqui quando o processamento terminar.
+              Os hashes aparecem aqui quando os arquivos forem salvos.
             </p>
           ) : (
             <ul className="flex flex-col gap-2">
@@ -204,14 +205,14 @@ function RecordDetailsBody({ record }: { record: RecordDetails }) {
                         variant="outline"
                         size="xs"
                         aria-label={`Copiar hash de ${file.name}`}
-                        onClick={() => void copy(file.name, file.sha256 ?? '')}
+                        onClick={() => void copy(file.name, file.sha256)}
                       >
                         <CopyIcon aria-hidden />
                         Copiar
                       </Button>
                     )}
                   </div>
-                  <span className="font-mono text-xs break-all">{file.sha256 ?? 'pendente'}</span>
+                  <span className="font-mono text-xs break-all">{file.sha256}</span>
                 </li>
               ))}
             </ul>

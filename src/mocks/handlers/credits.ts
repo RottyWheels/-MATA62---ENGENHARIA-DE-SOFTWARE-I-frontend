@@ -11,7 +11,7 @@ import type { ProblemDetail } from '@/shared/api/problem-detail'
 import { isValidCpf, isValidUf, onlyDigits } from '@/shared/lib/validators'
 
 import { problem } from '../utils'
-import { addCredits, getBalance, getSessionUser } from './auth'
+import { addCredits, authorize, getBalance } from './organizations'
 
 /**
  * Backend de créditos em memória, imitando o módulo `credits` do backend (branch
@@ -54,7 +54,7 @@ const PLACEHOLDER_QR_CODE =
 
 const IDEMPOTENCY_KEY = /^[A-Za-z0-9_-]{1,100}$/
 
-type StoredPayment = Payment & { userId: string; idempotencyKey: string }
+type StoredPayment = Payment & { organizationId: string; idempotencyKey: string }
 
 /** ID do n-ésimo pedido criado nos mocks (1, 2, …), para os testes. */
 export const mockPaymentId = (n: number) => `00000000-0000-4000-9000-${String(n).padStart(12, '0')}`
@@ -73,14 +73,17 @@ export function decideMockPayment(id: string, approved: boolean) {
   if (!payment || payment.status !== 'PENDENTE') return
   payment.status = approved ? 'APROVADO' : 'RECUSADO'
   payment.decidedAt = new Date().toISOString()
-  if (approved) addCredits(payment.userId, payment.credits)
+  if (approved) addCredits(payment.organizationId, payment.credits)
 }
 
-function publicPayment({ userId: _u, idempotencyKey: _k, ...payment }: StoredPayment): Payment {
+function publicPayment({
+  organizationId: _o,
+  idempotencyKey: _k,
+  ...payment
+}: StoredPayment): Payment {
   return payment
 }
 
-const unauthenticated = () => problem(401, 'NAO_AUTENTICADO', 'Autenticação necessária.')
 const notFound = () => problem(404, 'PAGAMENTO_NAO_ENCONTRADO', 'Pagamento não encontrado.')
 
 /** As mesmas regras do `BillingInfoRequest` do backend, com os campos no formato `billing.*`. */
@@ -104,23 +107,24 @@ function billingErrors(billing: PurchaseRequest['billing'] | undefined) {
 }
 
 export const creditsHandlers = [
-  http.get('*/api/credits/packages', async () => {
+  http.get('*/api/credits/packages', async ({ request }) => {
     await delay(150)
-    if (!getSessionUser()) return unauthenticated()
+    const access = authorize(request, 'CONSULTAR_CREDITOS')
+    if (access instanceof Response) return access
     return HttpResponse.json(MOCK_PACKAGES)
   }),
 
-  http.get('*/api/credits/balance', async () => {
+  http.get('*/api/credits/balance', async ({ request }) => {
     await delay(100)
-    const user = getSessionUser()
-    if (!user) return unauthenticated()
-    return HttpResponse.json({ balance: getBalance(user.id) })
+    const access = authorize(request, 'CONSULTAR_CREDITOS')
+    if (access instanceof Response) return access
+    return HttpResponse.json({ balance: getBalance(access.organizationId) })
   }),
 
   http.post('*/api/credits/purchases', async ({ request }) => {
     await delay()
-    const user = getSessionUser()
-    if (!user) return unauthenticated()
+    const access = authorize(request, 'COMPRAR_CREDITOS')
+    if (access instanceof Response) return access
 
     const idempotencyKey = request.headers.get('Idempotency-Key') ?? ''
     if (!IDEMPOTENCY_KEY.test(idempotencyKey)) {
@@ -128,9 +132,9 @@ export const creditsHandlers = [
         { field: 'idempotencyKey', message: 'cabeçalho Idempotency-Key obrigatório' },
       ])
     }
-    // Como no backend: a mesma chave do mesmo usuário devolve o pedido já criado, com 200.
+    // Como no backend: a mesma chave da mesma organização devolve o pedido já criado, com 200.
     const repeated = [...payments.values()].find(
-      (p) => p.userId === user.id && p.idempotencyKey === idempotencyKey,
+      (p) => p.organizationId === access.organizationId && p.idempotencyKey === idempotencyKey,
     )
     if (repeated) return HttpResponse.json(publicPayment(repeated), { status: 200 })
 
@@ -144,7 +148,7 @@ export const creditsHandlers = [
     const id = mockPaymentId(nextPaymentId++)
     const payment: StoredPayment = {
       id,
-      userId: user.id,
+      organizationId: access.organizationId,
       idempotencyKey,
       packageId: pkg.id,
       packageName: pkg.name,
@@ -170,13 +174,13 @@ export const creditsHandlers = [
 
   http.get('*/api/credits/payments', async ({ request }) => {
     await delay(150)
-    const user = getSessionUser()
-    if (!user) return unauthenticated()
+    const access = authorize(request, 'CONSULTAR_CREDITOS')
+    if (access instanceof Response) return access
     const url = new URL(request.url)
     const page = Number(url.searchParams.get('page') ?? 0)
     const size = Math.min(Number(url.searchParams.get('size') ?? 20), 50)
     const mine = [...payments.values()]
-      .filter((p) => p.userId === user.id)
+      .filter((p) => p.organizationId === access.organizationId)
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
     const body: PaymentPage = {
       items: mine.slice(page * size, page * size + size).map(publicPayment),
@@ -188,22 +192,22 @@ export const creditsHandlers = [
     return HttpResponse.json(body)
   }),
 
-  http.get('*/api/credits/payments/:id', async ({ params }) => {
+  http.get('*/api/credits/payments/:id', async ({ params, request }) => {
     await delay(150)
-    const user = getSessionUser()
-    if (!user) return unauthenticated()
+    const access = authorize(request, 'CONSULTAR_CREDITOS')
+    if (access instanceof Response) return access
     const payment = payments.get(String(params.id))
-    // Pedido de outro usuário: a mesma resposta de um ID inexistente.
-    if (!payment || payment.userId !== user.id) return notFound()
+    // Pedido de outra organização: a mesma resposta de um ID inexistente.
+    if (!payment || payment.organizationId !== access.organizationId) return notFound()
     return HttpResponse.json(publicPayment(payment))
   }),
 
   http.post('*/api/credits/payments/:id/simulation', async ({ params, request }) => {
     await delay(150)
-    const user = getSessionUser()
-    if (!user) return unauthenticated()
+    const access = authorize(request, 'COMPRAR_CREDITOS')
+    if (access instanceof Response) return access
     const payment = payments.get(String(params.id))
-    if (!payment || payment.userId !== user.id) return notFound()
+    if (!payment || payment.organizationId !== access.organizationId) return notFound()
     const { approved } = (await request.json()) as PaymentSimulationRequest
     decideMockPayment(payment.id, approved)
     return HttpResponse.json(publicPayment(payment))

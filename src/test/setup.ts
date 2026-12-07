@@ -5,6 +5,7 @@ import { afterAll, afterEach, beforeAll, beforeEach } from 'vitest'
 
 import { resetMockState } from '@/mocks/handlers'
 import { server } from '@/mocks/server'
+import { setDisplayedOrganizationId } from '@/shared/api/active-organization'
 import { queryClient } from '@/shared/api/query-client'
 
 // findBy*/waitFor esperam até 3 s (padrão: 1 s). Com todos os arquivos em
@@ -31,5 +32,6 @@ afterEach(() => {
   server.resetHandlers()
   resetMockState()
   queryClient.clear()
+  setDisplayedOrganizationId(undefined)
 })
 afterAll(() => server.close())

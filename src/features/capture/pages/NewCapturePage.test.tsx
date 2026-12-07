@@ -27,7 +27,9 @@ describe('NewCapturePage', () => {
     renderRoutes(routes, '/capturas/nova')
 
     expect(await screen.findByText('Este registro consome 1 crédito')).toBeInTheDocument()
-    expect(await screen.findByText(/Seu saldo atual é de 10 créditos/)).toBeInTheDocument()
+    expect(
+      await screen.findByText(/O saldo da organização ativa é de 10 créditos/),
+    ).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Como funciona' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Iniciar Registro' })).toBeEnabled()
   })
@@ -77,7 +79,7 @@ describe('NewCapturePage', () => {
     const { user } = renderRoutes(routes, '/capturas/nova')
 
     expect(await screen.findByText('Você não tem créditos suficientes')).toBeInTheDocument()
-    expect(screen.getByText(/seu saldo é de 0 créditos/)).toBeInTheDocument()
+    expect(screen.getByText(/saldo da organização ativa é de 0 créditos/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Iniciar Registro' })).toBeDisabled()
 
     await user.click(screen.getByRole('link', { name: 'Comprar créditos' }))
@@ -104,7 +106,7 @@ describe('NewCapturePage', () => {
     )
     const { user } = renderRoutes(routes, '/capturas/nova')
     const notice = await screen.findByRole('region', { name: 'Custo do registro' })
-    expect(within(notice).queryByText(/Seu saldo atual/)).not.toBeInTheDocument()
+    expect(within(notice).queryByText(/O saldo da organização ativa/)).not.toBeInTheDocument()
 
     await fill(user, 'Anúncio', 'https://imobiliaria-exemplo.com.br/anuncio/4821')
     await user.click(screen.getByRole('button', { name: 'Iniciar Registro' }))

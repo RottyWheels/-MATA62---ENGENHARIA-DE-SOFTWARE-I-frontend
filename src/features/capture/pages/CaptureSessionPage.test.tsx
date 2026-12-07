@@ -157,13 +157,14 @@ describe('CaptureSessionPage: gravação e capturas de tela', () => {
     // O saldo é atualizado logo depois de concluir (a consulta `['me']` é refeita).
     expect(await within(dialog).findByText(`1 (saldo: ${(before ?? 0) - 1})`)).toBeInTheDocument()
     expect(await sessionBalance()).toBe((before ?? 0) - 1)
-    const { data } = await http.get<{ content: Array<{ title: string; status: string }> }>(
-      '/records',
-      { params: { size: 1 } },
-    )
-    const [record] = data.content as Array<{ id: string; title: string; status: string }>
-    expect(record).toMatchObject({ title: 'Anúncio do imóvel', status: 'PROCESSANDO' })
-    expect(within(dialog).getByText(`#${record!.id}`)).toBeInTheDocument()
+    const { data } = await http.get<{
+      content: Array<{ id: string; number: number; title: string; status: string }>
+    }>('/records', { params: { size: 1 } })
+    const [record] = data.content
+    expect(record).toMatchObject({ title: 'Anúncio do imóvel', status: 'EM_ANDAMENTO' })
+    expect(
+      within(dialog).getByText(`#${String(record!.number).padStart(6, '0')}`),
+    ).toBeInTheDocument()
     expect(within(dialog).getByRole('link', { name: 'Ver registro' })).toHaveAttribute(
       'href',
       `/registros/${record!.id}`,

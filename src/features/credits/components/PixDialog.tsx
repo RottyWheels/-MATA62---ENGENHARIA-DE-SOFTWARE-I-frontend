@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import { Link } from 'react-router'
 import { toast } from 'sonner'
 
+import { usePermission } from '@/features/organizations'
 import { Button } from '@/shared/components/ui/button'
 import {
   Dialog,
@@ -27,6 +28,7 @@ type PixDialogProps = {
 /** "PIX Gerado" (Figma): QR Code sobre a tela de compra; acompanha a confirmação. */
 export function PixDialog({ payment, onOpenChange }: PixDialogProps) {
   const query = usePayment(payment?.id)
+  const canCreate = usePermission('CRIAR_REGISTROS')
   const current = query.data ?? payment
   const status = current?.status
   const notified = useRef<string | null>(null)
@@ -35,7 +37,7 @@ export function PixDialog({ payment, onOpenChange }: PixDialogProps) {
     if (status === 'APROVADO' && current && notified.current !== current.id) {
       notified.current = current.id
       toast.success('Pagamento confirmado', {
-        description: `${current.credits} créditos foram adicionados ao seu saldo.`,
+        description: `${current.credits} créditos foram adicionados ao saldo da organização ativa.`,
       })
     }
   }, [status, current])
@@ -60,8 +62,8 @@ export function PixDialog({ payment, onOpenChange }: PixDialogProps) {
 
         {status === 'APROVADO' && (
           <p className="text-sm">
-            Recebemos o pagamento. Os <strong>{current?.credits} créditos</strong> já estão no seu
-            saldo.
+            Recebemos o pagamento. Os <strong>{current?.credits} créditos</strong> já estão no saldo
+            da organização ativa.
           </p>
         )}
         {(status === 'RECUSADO' || status === 'EXPIRADO') && (
@@ -72,7 +74,7 @@ export function PixDialog({ payment, onOpenChange }: PixDialogProps) {
 
         <DialogFooter className="items-center sm:justify-between">
           {status && <PaymentStatusBadge status={status} />}
-          {status === 'APROVADO' ? (
+          {status === 'APROVADO' && canCreate ? (
             <Button asChild>
               <Link to="/capturas/nova">Novo registro</Link>
             </Button>

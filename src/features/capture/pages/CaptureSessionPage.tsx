@@ -171,8 +171,8 @@ function LiveSession({ capture, socket }: { capture: Capture; socket: Socket }) 
         onFinish={() =>
           finish.mutate(capture.id, {
             // O número do registro já vem na resposta: o diálogo não espera a nova consulta.
-            onSuccess: ({ recordId }) =>
-              updateCache((current) => ({ ...current, recordId, status: 'FINISHED' })),
+            onSuccess: (record) =>
+              updateCache((current) => ({ ...current, ...record, status: 'FINISHED' })),
             onError: fail('Não foi possível concluir o registro'),
           })
         }

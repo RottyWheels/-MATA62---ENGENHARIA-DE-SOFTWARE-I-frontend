@@ -10,10 +10,13 @@ import type {
 } from '@/features/capture'
 
 import { problem } from '../utils'
-import { getBalance, getSessionUser, spendCredits } from './auth'
+import { getSessionUser } from './auth'
+import { authorize, getBalance, spendCredits } from './organizations'
 import { addMockRecord } from './records'
 
 /**
+ * PROVISÓRIO: as rotas de captura não existem no backend e não são contrato.
+ *
  * Backend de captura em memória: a sessão abre o "site" depois de
  * {@link MOCK_LOAD_MS}, manda quadros pelo WebSocket e, ao concluir, desconta o
  * crédito e cria um registro em processamento. Um endereço com `nao-abre` simula
@@ -52,7 +55,7 @@ const FRAME_HEIGHT = 720
 
 type Client = { send: (data: string) => void; close: () => void }
 
-type StoredCapture = Capture & { ownerId: string; ownerEmail: string; ownerName: string }
+type StoredCapture = Capture & { ownerId: string; organizationId: string; ownerName: string }
 
 const captures = new Map<string, StoredCapture>()
 const clients = new Map<string, Set<Client>>()
@@ -158,7 +161,7 @@ export function failMockCapture(id: string) {
 
 function toCapture({
   ownerId: _id,
-  ownerEmail: _email,
+  organizationId: _organization,
   ownerName: _name,
   ...capture
 }: StoredCapture): Capture {
@@ -197,8 +200,9 @@ export const captureHandlers = [
 
   http.post('*/api/captures', async ({ request }) => {
     await delay()
-    const user = getSessionUser()
-    if (!user) return unauthenticated()
+    const access = authorize(request, 'CRIAR_REGISTROS')
+    if (access instanceof Response) return access
+    const { user, organizationId } = access
     const body = (await request.json()) as CreateCaptureRequest
     const title = body.title?.trim() ?? ''
     const url = body.url?.trim() ?? ''
@@ -210,7 +214,7 @@ export const captureHandlers = [
     }
     if (errors.length) return problem(400, 'DADOS_INVALIDOS', 'Dados inválidos.', errors)
 
-    if (getBalance(user.id) < MOCK_PRICE.creditsPerRecord) {
+    if (getBalance(organizationId) < MOCK_PRICE.creditsPerRecord) {
       return problem(402, 'SALDO_INSUFICIENTE', 'Seu saldo de créditos não cobre este registro.')
     }
 
@@ -225,8 +229,9 @@ export const captureHandlers = [
       recordingStartedAt: null,
       recordings: 0,
       recordId: null,
+      recordNumber: null,
       ownerId: user.id,
-      ownerEmail: user.email,
+      organizationId,
       ownerName: user.fullName,
     }
     captures.set(capture.id, capture)
@@ -294,7 +299,7 @@ export const captureHandlers = [
     if (capture.screenshots.length === 0 && capture.recordings === 0) {
       return unavailable('Capture ao menos uma tela ou grave um vídeo antes de concluir.')
     }
-    if (!spendCredits(capture.ownerId, capture.cost)) {
+    if (!spendCredits(capture.organizationId, capture.cost)) {
       return problem(402, 'SALDO_INSUFICIENTE', 'Seu saldo de créditos não cobre este registro.')
     }
 
@@ -312,16 +317,18 @@ export const captureHandlers = [
         capturedAt: new Date().toISOString(),
       })),
     ]
-    capture.recordId = addMockRecord({
-      ownerEmail: capture.ownerEmail,
+    const record = addMockRecord({
+      organizationId: capture.organizationId,
       title: capture.title,
       url: capture.url,
       startedAt: capture.startedAt,
       responsible: capture.ownerName,
       files,
     })
+    capture.recordId = record.id
+    capture.recordNumber = record.number
     setStatus(capture, 'FINISHED')
-    return HttpResponse.json({ recordId: capture.recordId })
+    return HttpResponse.json({ recordId: record.id, recordNumber: record.number })
   }),
 
   http.post('*/api/captures/:id/cancel', async ({ params }) => {

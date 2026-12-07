@@ -15,17 +15,14 @@ import { problem } from '../utils'
 
 /**
  * Backend de autenticação em memória, imitando o módulo `identity` do backend
- * (respostas, códigos de erro e o formato `ErrorResponse`). O saldo de créditos fica guardado
- * aqui por praticidade, mas, como no backend, não sai em `GET /api/me`: vem de
- * `GET /api/credits/balance` (mock de créditos).
+ * (respostas, códigos de erro e o formato `ErrorResponse`). O saldo de créditos é da
+ * organização e fica no mock de organizações.
  * O estado some ao recarregar a página — de propósito, nada vai para o storage.
  */
 
 type StoredUser = Omit<User, 'cpfMasked'> & {
   password: string
   cpf: string
-  /** Saldo de créditos: só o mock de créditos o expõe. */
-  balance: number
   emailConfirmed: boolean
   /** Último link de confirmação enviado: cada envio invalida o anterior, como no backend. */
   confirmationToken?: string
@@ -77,7 +74,6 @@ function seed() {
     type: 'COMUM',
     oabRegistrations: [],
     createdAt: '2026-11-01T12:00:00Z',
-    balance: 10,
     emailConfirmed: true,
   })
   db.users.set(UNCONFIRMED_USER.email, {
@@ -89,7 +85,6 @@ function seed() {
     type: 'COMUM',
     oabRegistrations: [],
     createdAt: '2026-11-15T12:00:00Z',
-    balance: 0,
     emailConfirmed: false,
     confirmationToken: MOCK_CONFIRMATION_TOKEN,
     confirmationSentAt: 0,
@@ -109,13 +104,12 @@ function maskCpf(cpf: string) {
 }
 
 /**
- * Como o `UserResponse` do backend: sem senha, CPF completo, saldo e dados da confirmação.
+ * Como o `UserResponse` do backend: sem senha, CPF completo e dados da confirmação.
  * O CPF só sai mascarado (`cpfMasked`).
  */
 function toUser({
   password: _password,
   cpf,
-  balance: _balance,
   emailConfirmed: _emailConfirmed,
   confirmationToken: _confirmationToken,
   confirmationSentAt: _confirmationSentAt,
@@ -156,25 +150,6 @@ function currentUser() {
 export function getSessionUser(): User | undefined {
   const user = currentUser()
   return user ? toUser(user) : undefined
-}
-
-/** Saldo de créditos de um usuário (`GET /api/credits/balance` nos mocks). */
-export function getBalance(userId: string) {
-  return [...db.users.values()].find((u) => u.id === userId)?.balance ?? 0
-}
-
-/** Soma créditos ao saldo de um usuário (confirmação de pagamento simulada). */
-export function addCredits(userId: string, credits: number) {
-  const user = [...db.users.values()].find((u) => u.id === userId)
-  if (user) user.balance += credits
-}
-
-/** Desconta créditos; `false` se o saldo não cobrir (o saldo não muda). */
-export function spendCredits(userId: string, credits: number) {
-  const user = [...db.users.values()].find((u) => u.id === userId)
-  if (!user || user.balance < credits) return false
-  user.balance -= credits
-  return true
 }
 
 const unauthenticated = () => problem(401, 'NAO_AUTENTICADO', 'Autenticação necessária.')
@@ -255,7 +230,6 @@ export const authHandlers = [
       type: body.type,
       oabRegistrations: oab,
       createdAt: new Date().toISOString(),
-      balance: 0,
       // A conta nasce sem o e-mail confirmado: o login só funciona depois do link.
       emailConfirmed: false,
     }

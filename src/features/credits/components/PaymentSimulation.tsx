@@ -1,6 +1,7 @@
 import { isAxiosError } from 'axios'
 import { FlaskConicalIcon } from 'lucide-react'
 
+import { usePermission } from '@/features/organizations'
 import { Button } from '@/shared/components/ui/button'
 
 import { useSimulatePayment } from '../api/credits'
@@ -19,7 +20,10 @@ function errorMessage(error: unknown) {
  */
 export function PaymentSimulation({ paymentId }: { paymentId: string }) {
   const simulate = useSimulatePayment(paymentId)
+  const canBuy = usePermission('COMPRAR_CREDITOS')
   const busy = simulate.isPending
+
+  if (!canBuy) return null
 
   return (
     <section

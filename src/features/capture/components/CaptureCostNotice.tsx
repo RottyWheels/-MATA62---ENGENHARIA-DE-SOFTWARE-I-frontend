@@ -1,6 +1,7 @@
 import { InfoIcon, TriangleAlertIcon } from 'lucide-react'
 import { Link } from 'react-router'
 
+import { usePermission } from '@/features/organizations'
 import { Alert, AlertDescription, AlertTitle } from '@/shared/components/ui/alert'
 import { Button } from '@/shared/components/ui/button'
 import { Skeleton } from '@/shared/components/ui/skeleton'
@@ -20,6 +21,8 @@ type Props = {
 
 /** Custo do registro e saldo, antes de iniciar (canvas: "Novo Registro · início com custo"). */
 export function CaptureCostNotice({ cost, costLoading, balance, insufficient }: Props) {
+  const canBuy = usePermission('COMPRAR_CREDITOS')
+
   if (insufficient) {
     return (
       <Alert className="border-amber-300 bg-amber-50 text-amber-900">
@@ -28,13 +31,19 @@ export function CaptureCostNotice({ cost, costLoading, balance, insufficient }: 
         <AlertDescription className="flex flex-col items-start gap-3 text-amber-900 sm:flex-row sm:items-center sm:justify-between">
           <span>
             {cost !== undefined && `Cada registro consome ${credits(cost)}`}
-            {cost !== undefined && balance !== undefined && ` e seu saldo é de ${credits(balance)}`}
+            {cost !== undefined &&
+              balance !== undefined &&
+              ` e o saldo da organização ativa é de ${credits(balance)}`}
             {cost !== undefined ? '. ' : ''}
-            Compre um pacote para continuar; os dados preenchidos ficam nesta tela.
+            {canBuy
+              ? 'Compre um pacote para continuar; os dados preenchidos ficam nesta tela.'
+              : 'Peça a um administrador da organização para comprar créditos.'}
           </span>
-          <Button asChild size="sm">
-            <Link to="/creditos">Comprar créditos</Link>
-          </Button>
+          {canBuy && (
+            <Button asChild size="sm">
+              <Link to="/creditos">Comprar créditos</Link>
+            </Button>
+          )}
         </AlertDescription>
       </Alert>
     )
@@ -56,11 +65,12 @@ export function CaptureCostNotice({ cost, costLoading, balance, insufficient }: 
           <p className="font-semibold">
             {cost !== undefined
               ? `Este registro consome ${credits(cost)}`
-              : 'Cada registro consome créditos do seu saldo'}
+              : 'Cada registro consome créditos da organização ativa'}
           </p>
           <p>
-            {balance !== undefined && `Seu saldo atual é de ${credits(balance)}. `}O crédito só é
-            descontado quando o registro é concluído; se falhar ou for cancelado, nada é cobrado.
+            {balance !== undefined && `O saldo da organização ativa é de ${credits(balance)}. `}O
+            crédito só é descontado quando o registro é concluído; se falhar ou for cancelado, nada
+            é cobrado.
           </p>
         </div>
       )}

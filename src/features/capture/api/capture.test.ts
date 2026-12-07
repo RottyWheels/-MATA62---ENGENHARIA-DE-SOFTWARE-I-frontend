@@ -96,7 +96,7 @@ describe('API de captura (mocks)', () => {
       params: { size: 1 },
     })
     const [latest] = records.content
-    expect(latest).toMatchObject({ id: recordId, title: SITE.title, status: 'PROCESSANDO' })
+    expect(latest).toMatchObject({ id: recordId, title: SITE.title, status: 'EM_ANDAMENTO' })
   })
 
   it('não conclui sem nenhuma captura nem gravação', async () => {

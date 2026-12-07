@@ -3,6 +3,7 @@ import type { AnyHandler } from 'msw'
 import { authHandlers, resetAuthMock } from './auth'
 import { captureHandlers, resetCaptureMock } from './capture'
 import { creditsHandlers, resetCreditsMock } from './credits'
+import { organizationsHandlers, resetOrganizationsMock } from './organizations'
 import { recordsHandlers, resetRecordsMock } from './records'
 
 /**
@@ -11,6 +12,7 @@ import { recordsHandlers, resetRecordsMock } from './records'
  */
 export const handlers: AnyHandler[] = [
   ...authHandlers,
+  ...organizationsHandlers,
   ...creditsHandlers,
   ...recordsHandlers,
   ...captureHandlers,
@@ -19,6 +21,7 @@ export const handlers: AnyHandler[] = [
 /** Restaura o estado em memória de todos os mocks. */
 export function resetMockState() {
   resetAuthMock()
+  resetOrganizationsMock()
   resetCreditsMock()
   resetRecordsMock()
   resetCaptureMock()

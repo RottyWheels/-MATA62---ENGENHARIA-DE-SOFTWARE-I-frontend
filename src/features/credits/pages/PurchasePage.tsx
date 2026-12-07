@@ -5,6 +5,7 @@ import { Controller, useForm } from 'react-hook-form'
 import { useNavigate, useParams } from 'react-router'
 
 import { useMe } from '@/features/auth'
+import { usePermission } from '@/features/organizations'
 import { applyProblemDetailToForm, getProblemDetail } from '@/shared/api/problem-detail'
 import { FormError } from '@/shared/components/form/FormError'
 import { FormTextField } from '@/shared/components/form/FormTextField'
@@ -57,6 +58,7 @@ export function PurchasePage() {
   const queryClient = useQueryClient()
   const packages = usePackages()
   const purchase = usePurchase()
+  const canBuy = usePermission('COMPRAR_CREDITOS')
   const [formError, setFormError] = useState<string | null>(null)
   const [pixPayment, setPixPayment] = useState<Payment | null>(null)
   const [pendingMethod, setPendingMethod] = useState<PaymentMethod | null>(null)
@@ -138,7 +140,7 @@ export function PurchasePage() {
     <>
       <PageHeader
         title="Compra de Créditos"
-        description={`Saldo de créditos atual: ${formatCredits(balance.data?.balance)}`}
+        description={`Saldo de créditos da organização ativa: ${formatCredits(balance.data?.balance)}`}
       />
 
       <form noValidate onSubmit={(event) => event.preventDefault()} className="space-y-8">
@@ -276,14 +278,23 @@ export function PurchasePage() {
         </Section>
 
         <Section title="Formas de Pagamento">
+          {!canBuy && (
+            <p id="sem-permissao-compra" className="text-sm text-muted-foreground">
+              Seu papel na organização ativa não permite comprar créditos.
+            </p>
+          )}
           <div className="flex flex-wrap gap-3">
-            <Button type="button" disabled={submitting} onClick={(e) => void pay('PIX')(e)}>
+            <Button
+              type="button"
+              disabled={submitting || !canBuy}
+              onClick={(e) => void pay('PIX')(e)}
+            >
               {pendingMethod === 'PIX' ? 'Gerando Pix…' : 'Pagar com PIX'}
             </Button>
             <Button
               type="button"
               variant="secondary"
-              disabled={submitting}
+              disabled={submitting || !canBuy}
               onClick={(e) => void pay('MERCADO_PAGO')(e)}
             >
               {pendingMethod === 'MERCADO_PAGO' ? 'Redirecionando…' : 'Pagar com Mercado Pago'}

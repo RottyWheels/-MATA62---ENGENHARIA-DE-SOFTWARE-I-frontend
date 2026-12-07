@@ -1,6 +1,7 @@
 import { isAxiosError } from 'axios'
 import { Link, useParams } from 'react-router'
 
+import { usePermission } from '@/features/organizations'
 import { PageHeader } from '@/shared/components/page/PageHeader'
 import { Button } from '@/shared/components/ui/button'
 import { Card, CardContent } from '@/shared/components/ui/card'
@@ -30,12 +31,14 @@ const methodLabel = (method: string) =>
 export function PaymentStatusPage() {
   const { pagamentoId } = useParams()
   const { data: payment, isPending, isError, error } = usePayment(pagamentoId)
+  const canCreate = usePermission('CRIAR_REGISTROS')
+  const canBuy = usePermission('COMPRAR_CREDITOS')
 
   return (
     <>
       <PageHeader
         title="Pagamento"
-        description="Acompanhe a confirmação da sua compra de créditos."
+        description="Acompanhe a confirmação da compra de créditos da organização ativa."
       />
 
       <Card className="max-w-xl">
@@ -88,20 +91,20 @@ export function PaymentStatusPage() {
                 isPaymentSimulationEnabled() && <PaymentSimulation paymentId={payment.id} />}
               {payment.status === 'APROVADO' && (
                 <p className="text-sm">
-                  Os créditos já foram adicionados ao seu saldo. Você também receberá a confirmação
-                  por e-mail.
+                  Os créditos já foram adicionados ao saldo da organização ativa. Você também
+                  receberá a confirmação por e-mail.
                 </p>
               )}
             </>
           )}
 
           <div className="flex flex-wrap gap-2">
-            {payment?.status === 'APROVADO' && (
+            {payment?.status === 'APROVADO' && canCreate && (
               <Button asChild>
                 <Link to="/capturas/nova">Novo registro</Link>
               </Button>
             )}
-            {(payment?.status === 'RECUSADO' || payment?.status === 'EXPIRADO') && (
+            {(payment?.status === 'RECUSADO' || payment?.status === 'EXPIRADO') && canBuy && (
               <Button asChild>
                 <Link to="/creditos">Tentar novamente</Link>
               </Button>

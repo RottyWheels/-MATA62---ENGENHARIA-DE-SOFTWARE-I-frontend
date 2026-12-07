@@ -1,35 +1,39 @@
 /**
- * Contrato de registros (REQ 12 a 15). PROVISÓRIO: o módulo `records` do backend
- * ainda não existe. Escrito no formato que o orval geraria.
+ * Contrato de registros (REQ 12, 13 e 15), conforme o módulo `records` do backend.
+ * Escrito no formato que o orval geraria.
  */
 
 /**
- * `EM_ANDAMENTO`: a sessão de captura está aberta. `PROCESSANDO`: os arquivos
- * estão sendo salvos e recebendo o hash. Um registro cancelado não é criado.
+ * `EM_ANDAMENTO`: a captura não terminou. `INTERROMPIDO`: a captura parou antes de
+ * concluir; as partes já salvas continuam acessíveis.
  */
-export type RecordStatus = 'EM_ANDAMENTO' | 'PROCESSANDO' | 'CONCLUIDO' | 'FALHOU'
+export type RecordStatus = 'EM_ANDAMENTO' | 'CONCLUIDO' | 'INTERROMPIDO'
 
 export type RecordFileKind = 'IMAGEM' | 'VIDEO'
 
 export type RecordSummary = {
-  /** Número do registro, mostrado como `#000127`. */
+  /** UUID, usado nas rotas. */
   id: string
+  /** Número sequencial, mostrado como `#000127`. */
+  number: number
   title: string
   /** Endereço registrado. */
   url: string
   status: RecordStatus
   /** ISO 8601 (UTC). */
   startedAt: string
-  /** ISO 8601 (UTC); `null` enquanto a sessão está aberta. */
+  /** ISO 8601 (UTC); `null` enquanto o registro está em andamento. */
   finishedAt: string | null
 }
 
 export type RecordFile = {
+  position: number
   name: string
   kind: RecordFileKind
   sizeBytes: number
-  /** SHA-256 em hexadecimal; `null` enquanto o registro é processado. */
-  sha256: string | null
+  /** SHA-256 em hexadecimal. */
+  sha256: string
+  pageUrl: string
   /** ISO 8601 (UTC). */
   capturedAt: string
 }
@@ -37,11 +41,10 @@ export type RecordFile = {
 export type RecordDetails = RecordSummary & {
   /** Nome de quem fez o registro. */
   responsible: string
+  dataTypes: RecordFileKind[]
+  imageCount: number
+  videoCount: number
   files: RecordFile[]
-  /** Só em `FALHOU`: o motivo, em português, para mostrar ao usuário. */
-  failureReason?: string
-  /** Só em `FALHOU`: se o crédito do registro voltou ao saldo. */
-  creditRefunded?: boolean
 }
 
 /** Página no formato do Spring Data (`Page<T>`); `page` começa em 0. */

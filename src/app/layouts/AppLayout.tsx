@@ -1,9 +1,17 @@
 import { LogOutIcon, MenuIcon } from 'lucide-react'
-import { useState } from 'react'
-import { Link, NavLink, Outlet, useNavigate } from 'react-router'
+import { useEffect, useRef, useState } from 'react'
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router'
 
-import { useLogout, useMe } from '@/features/auth'
+import { useLogout } from '@/features/auth'
 import { useBalance } from '@/features/credits'
+import {
+  OrganizationSwitcher,
+  ROLE_PERMISSIONS,
+  useActiveOrganization,
+  useOrganizations,
+  useOrganizationSync,
+} from '@/features/organizations'
+import { FullPageLoader } from '@/shared/components/FullPageLoader'
 import { Logo } from '@/shared/components/Logo'
 import { Button } from '@/shared/components/ui/button'
 import {
@@ -18,16 +26,16 @@ import { cn } from '@/shared/lib/utils'
 
 import { NAV_ITEMS } from './nav-items'
 
-function initial(name: string | undefined) {
-  return (name?.trim()[0] ?? '?').toUpperCase()
-}
-
-/** Conteúdo da barra lateral (Figma): logo, navegação e usuário + sair no rodapé. */
+/** Conteúdo da barra lateral (Figma): logo, navegação e, no rodapé, organização ativa + sair. */
 function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
   const navigate = useNavigate()
-  const { data: me } = useMe()
   const { data: balance } = useBalance()
   const logout = useLogout()
+  const organization = useActiveOrganization()
+  const permissions = organization ? ROLE_PERMISSIONS[organization.role] : undefined
+  const items = NAV_ITEMS.filter(
+    (item) => !item.permission || permissions?.includes(item.permission),
+  )
 
   const handleLogout = async () => {
     onNavigate?.()
@@ -50,7 +58,7 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
 
       <nav aria-label="Navegação principal" className="flex flex-col gap-1">
         <p className="mb-1 px-2 text-xs text-sidebar-foreground/70">Navegação</p>
-        {NAV_ITEMS.map(({ to, label }) => (
+        {items.map(({ to, label }) => (
           <NavLink
             key={to}
             to={to}
@@ -69,20 +77,15 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
         ))}
       </nav>
 
-      <div className="mt-auto flex flex-col gap-4">
-        <div className="flex items-center gap-2 px-1">
-          <span
-            aria-hidden
-            className="flex size-8 shrink-0 items-center justify-center rounded-full bg-sidebar-primary text-sm font-semibold text-sidebar-primary-foreground"
+      <div className="mt-auto flex flex-col gap-3">
+        <div className="rounded-xl border border-white/25 bg-white/10 p-1.5 shadow-lg shadow-black/20">
+          <OrganizationSwitcher />
+          <p
+            className="mx-1.5 mt-1.5 border-t border-white/15 pt-2 pb-1 text-xs font-medium"
+            data-testid="saldo-creditos"
           >
-            {initial(me?.fullName)}
-          </span>
-          <div className="min-w-0 text-sm leading-tight">
-            <p className="truncate font-medium">{me?.fullName}</p>
-            <p className="text-xs text-sidebar-foreground/80" data-testid="saldo-creditos">
-              Créditos: {formatCredits(balance?.balance)}
-            </p>
-          </div>
+            Créditos: {formatCredits(balance?.balance)}
+          </p>
         </div>
         <button
           type="button"
@@ -98,9 +101,47 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
   )
 }
 
+/**
+ * Um registro ou pagamento aberto é da organização anterior (daria 404): ao trocar, volta
+ * para a tela-mãe. A lista também volta para a primeira página.
+ */
+function useLeaveDetailsOnSwitch(organizationId: string | undefined) {
+  const navigate = useNavigate()
+  const { pathname, search } = useLocation()
+  const previous = useRef(organizationId)
+
+  useEffect(() => {
+    const before = previous.current
+    previous.current = organizationId
+    if (!before || before === organizationId) return
+    if (pathname.startsWith('/registros') && (pathname !== '/registros' || search)) {
+      void navigate('/registros', { replace: true })
+    } else if (pathname.startsWith('/creditos/pagamento/')) {
+      void navigate('/creditos', { replace: true })
+    }
+  }, [organizationId, pathname, search, navigate])
+}
+
 /** Layout das rotas autenticadas. No celular, a barra lateral vira um `sheet`. */
 export function AppLayout() {
   const [menuOpen, setMenuOpen] = useState(false)
+  const organizations = useOrganizations()
+  const organizationId = organizations.data?.find((o) => o.active)?.id
+  useOrganizationSync()
+  useLeaveDetailsOnSwitch(organizationId)
+
+  // As páginas só montam com a organização conhecida: o cabeçalho e as permissões dependem dela.
+  if (organizations.isPending) return <FullPageLoader label="Carregando organização…" />
+  if (!organizations.data) {
+    return (
+      <div role="alert" className="flex min-h-svh flex-col items-center justify-center gap-3 p-6">
+        <p className="font-medium">Não foi possível carregar suas organizações.</p>
+        <Button variant="outline" onClick={() => void organizations.refetch()}>
+          Tentar novamente
+        </Button>
+      </div>
+    )
+  }
 
   return (
     <div className="flex min-h-svh bg-background">
@@ -132,7 +173,10 @@ export function AppLayout() {
 
         <main className="flex-1 px-4 py-6 sm:px-8 sm:py-8">
           <div className="mx-auto w-full max-w-5xl">
-            <Outlet />
+            {/* A chave descarta o estado local (formulários, diálogos) ao trocar. */}
+            <div key={organizationId}>
+              <Outlet />
+            </div>
           </div>
         </main>
       </div>

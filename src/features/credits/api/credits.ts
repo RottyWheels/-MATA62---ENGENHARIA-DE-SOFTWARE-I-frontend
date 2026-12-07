@@ -39,7 +39,7 @@ export const postPurchase = (body: PurchaseRequest, idempotencyKey: string) =>
 export const getPayment = (id: string, signal?: AbortSignal) =>
   customInstance<Payment>({ url: CREDITS_ENDPOINTS.payment(id), method: 'GET', signal })
 
-/** Pedidos do usuário (`size` até 50), do mais recente para o mais antigo. Histórico do perfil. */
+/** Pedidos da organização ativa (`size` até 50), do mais recente para o mais antigo. Histórico do perfil. */
 export const getPayments = (params: { page?: number; size?: number }, signal?: AbortSignal) =>
   customInstance<PaymentPage>({ url: CREDITS_ENDPOINTS.payments, method: 'GET', params, signal })
 
@@ -69,7 +69,7 @@ export function usePackages() {
   })
 }
 
-/** Saldo de créditos do usuário logado. */
+/** Saldo de créditos da organização ativa. */
 export function useBalance() {
   return useQuery<Balance, CreditsError>({
     queryKey: getBalanceQueryKey(),
@@ -77,7 +77,7 @@ export function useBalance() {
   })
 }
 
-/** Histórico de compras do usuário logado (uma página). */
+/** Histórico de compras da organização ativa (uma página). */
 export function usePayments(params: { page?: number; size?: number }) {
   return useQuery<PaymentPage, CreditsError>({
     queryKey: getPaymentsQueryKey(params),

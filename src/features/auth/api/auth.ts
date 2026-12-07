@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
+import { setDisplayedOrganizationId } from '@/shared/api/active-organization'
 import { customInstance, type ErrorType } from '@/shared/api/http'
 import type { ProblemDetail } from '@/shared/api/problem-detail'
 
@@ -104,6 +105,7 @@ export function useLogout() {
     mutationFn: postLogout,
     onSettled: async () => {
       queryClient.clear()
+      setDisplayedOrganizationId(undefined)
       await refreshCsrf()
     },
   })
