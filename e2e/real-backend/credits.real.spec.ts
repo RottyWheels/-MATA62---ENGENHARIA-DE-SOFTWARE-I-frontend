@@ -1,5 +1,7 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 
+import { writeHeaders } from './helpers.js'
+
 // Backend real (ver e2e/playwright.real.config.ts): cadastro → link do Mailpit → login → Pix →
 // "Simular aprovação" → status aprovado → saldo sobe → e-mail "Compra de créditos confirmada".
 const MAILPIT = process.env.MAILPIT_URL ?? 'http://localhost:8025'
@@ -99,4 +101,42 @@ test('comprar Pix, simular a aprovação, ver "aprovado" e o saldo subir', async
   await expect(page.getByText('Saldo de créditos da organização ativa: 50')).toBeVisible()
 
   await waitForEmail(request, email, 'Compra de créditos confirmada')
+
+  // Cartão (Mercado Pago, provedor falso), criado pela API: o checkout falso leva a
+  // PAYMENT_FAKE_RETURN_URL (o front na porta 3000), outra origem neste teste. A página de
+  // status mostra o prazo para pagar (`expiresAt`, 24 h por padrão).
+  const organizations = (await (await page.request.get('/api/organizations')).json()) as Array<{
+    id: string
+    active: boolean
+  }>
+  const card = await page.request.post('/api/credits/purchases', {
+    headers: {
+      ...(await writeHeaders(page, organizations.find((o) => o.active)!.id)),
+      'Idempotency-Key': crypto.randomUUID(),
+    },
+    data: {
+      packageId: 'BASICO',
+      method: 'MERCADO_PAGO',
+      billing: {
+        fullName: 'Pessoa E2E Créditos',
+        email,
+        phone: '71998765432',
+        cpf: '52998224725',
+        cep: '40170115',
+        street: 'Av. Adhemar de Barros',
+        number: '500',
+        neighborhood: 'Ondina',
+        city: 'Salvador',
+        state: 'BA',
+      },
+    },
+  })
+  expect(card.ok(), await card.text()).toBe(true)
+  const { id, expiresAt } = (await card.json()) as { id: string; expiresAt?: string }
+  expect(expiresAt, 'expiresAt no pedido de cartão').toBeTruthy()
+
+  await page.goto(`/creditos/pagamento/${id}`)
+  await expect(page.getByText('Aguardando pagamento')).toBeVisible()
+  await expect(page.getByText('Pagar até')).toBeVisible()
+  await expect(page.getByText(/tentar outro no mesmo pedido/)).toBeVisible()
 })

@@ -75,6 +75,8 @@ export type Payment = {
   pix?: PixData
   /** Só no Mercado Pago: URL do checkout para onde o usuário é levado. */
   checkoutUrl?: string
+  /** ISO 8601. Prazo para pagar; depois, o pedido expira (Pix: 30 min; cartão: 24 h). */
+  expiresAt?: string
 }
 
 /** `GET /api/credits/balance`. O saldo não vem em `GET /api/me` (identity não depende de credits). */

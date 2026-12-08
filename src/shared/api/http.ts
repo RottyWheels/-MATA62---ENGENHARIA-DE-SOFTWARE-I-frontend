@@ -84,7 +84,7 @@ export function buildLoginRedirect(location: Pick<Location, 'pathname' | 'search
 const HANDLED_FORBIDDEN_CODES = new Set(['EMAIL_NAO_CONFIRMADO'])
 
 /** 5xx previstos, que a tela explica sozinha (sem o aviso genérico de erro no servidor). */
-const HANDLED_SERVER_CODES = new Set(['CAPACIDADE_DE_CAPTURA_ESGOTADA'])
+const HANDLED_SERVER_CODES = new Set(['CAPACIDADE_DE_CAPTURA_ESGOTADA', 'PAGAMENTO_INDISPONIVEL'])
 
 function errorCode(data: unknown) {
   if (typeof data !== 'object' || data === null || !('code' in data)) return undefined

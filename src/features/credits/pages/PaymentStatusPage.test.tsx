@@ -66,6 +66,8 @@ async function createPendingPix() {
 
 describe('PaymentStatusPage', () => {
   it('mostra o pagamento aprovado, com o pacote e a data da decisão', async () => {
+    // Logado: os botões dependem do papel na organização ativa.
+    await loginAsDemo()
     mockPayment(base)
     renderRoutes(routes, '/creditos/pagamento/pg-9')
 
@@ -81,6 +83,7 @@ describe('PaymentStatusPage', () => {
   })
 
   it('oferece tentar de novo quando o pagamento é recusado', async () => {
+    await loginAsDemo()
     mockPayment({ ...base, status: 'RECUSADO' })
     renderRoutes(routes, '/creditos/pagamento/pg-9')
 
@@ -90,6 +93,37 @@ describe('PaymentStatusPage', () => {
       'href',
       '/creditos',
     )
+  })
+
+  it('cartão pendente: mostra o prazo e volta ao checkout do Mercado Pago', async () => {
+    mockPayment({
+      ...base,
+      status: 'PENDENTE',
+      decidedAt: undefined,
+      expiresAt: '2026-11-11T10:00:00Z',
+      checkoutUrl: 'https://www.mercadopago.com.br/checkout/v1/redirect?pref_id=123',
+    })
+    renderRoutes(routes, '/creditos/pagamento/pg-9')
+
+    expect(await screen.findByText('Pagar até')).toBeInTheDocument()
+    expect(screen.getByText(/tentar outro no mesmo pedido/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Continuar pagamento' })).toHaveAttribute(
+      'href',
+      'https://www.mercadopago.com.br/checkout/v1/redirect?pref_id=123',
+    )
+  })
+
+  it('cartão pendente sem provedor (checkout na própria página): sem "Continuar pagamento"', async () => {
+    mockPayment({
+      ...base,
+      status: 'PENDENTE',
+      decidedAt: undefined,
+      expiresAt: '2026-11-11T10:00:00Z',
+    })
+    renderRoutes(routes, '/creditos/pagamento/pg-9')
+
+    expect(await screen.findByText('Pagar até')).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Continuar pagamento' })).not.toBeInTheDocument()
   })
 
   it('pendente: continua consultando e mostra o Pix fictício', async () => {

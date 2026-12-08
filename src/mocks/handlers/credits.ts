@@ -54,6 +54,17 @@ const PLACEHOLDER_QR_CODE =
 
 const IDEMPOTENCY_KEY = /^[A-Za-z0-9_-]{1,100}$/
 
+/** Prazos para pagar, como `PAYMENT_PIX_VALIDITY` e `PAYMENT_CHECKOUT_VALIDITY` do backend. */
+const PIX_VALIDITY_MS = 30 * 60_000
+const CHECKOUT_VALIDITY_MS = 24 * 60 * 60_000
+
+/** Quantas compras seguidas respondem 503 `PAGAMENTO_INDISPONIVEL` (testes). */
+let unavailableAttempts = 0
+
+export function failMockPaymentProvider(attempts = 1) {
+  unavailableAttempts = attempts
+}
+
 type StoredPayment = Payment & { organizationId: string; idempotencyKey: string }
 
 /** ID do n-ésimo pedido criado nos mocks (1, 2, …), para os testes. */
@@ -65,6 +76,7 @@ let nextPaymentId = 1
 export function resetCreditsMock() {
   payments.clear()
   nextPaymentId = 1
+  unavailableAttempts = 0
 }
 
 /** Aprova ou recusa um pedido pendente, como `PaymentConfirmationService` (repetir não faz nada). */
@@ -145,6 +157,16 @@ export const creditsHandlers = [
     const pkg = MOCK_PACKAGES.find((p) => p.id === body.packageId)
     if (!pkg) return problem(422, 'PACOTE_INDISPONIVEL', 'Pacote de créditos indisponível.')
 
+    // Como o backend: sem resposta do provedor, nada é cobrado e a mesma chave tenta de novo.
+    if (unavailableAttempts > 0) {
+      unavailableAttempts--
+      return problem(
+        503,
+        'PAGAMENTO_INDISPONIVEL',
+        'O provedor de pagamento está indisponível. Tente novamente em instantes.',
+      )
+    }
+
     const id = mockPaymentId(nextPaymentId++)
     const payment: StoredPayment = {
       id,
@@ -159,12 +181,14 @@ export const creditsHandlers = [
       createdAt: new Date().toISOString(),
     }
     if (body.method === 'PIX') {
+      payment.expiresAt = new Date(Date.now() + PIX_VALIDITY_MS).toISOString()
       payment.pix = {
         qrCodeImage: PLACEHOLDER_QR_CODE,
         copyPaste: `PIX-FICTICIO-VERIDT-${id}-${pkg.price.toFixed(2)}`,
-        expiresAt: new Date(Date.now() + 30 * 60_000).toISOString(),
+        expiresAt: payment.expiresAt,
       }
     } else {
+      payment.expiresAt = new Date(Date.now() + CHECKOUT_VALIDITY_MS).toISOString()
       // Como o provedor falso do backend: o "checkout" é a própria página de status do front.
       payment.checkoutUrl = `${window.location.origin}/creditos/pagamento/${id}`
     }
