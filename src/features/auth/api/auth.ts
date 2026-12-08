@@ -10,6 +10,7 @@ import type {
   LoginRequest,
   PasswordResetConfirmRequest,
   PasswordResetRequest,
+  RegisterByInvitationRequest,
   RegisterRequest,
   ResendConfirmationRequest,
   User,
@@ -46,6 +47,9 @@ export const postLogout = () => customInstance<void>({ url: AUTH_ENDPOINTS.logou
 
 export const postRegister = (body: RegisterRequest) =>
   customInstance<User>({ url: AUTH_ENDPOINTS.register, method: 'POST', data: body })
+
+export const postRegisterByInvitation = (body: RegisterByInvitationRequest) =>
+  customInstance<User>({ url: AUTH_ENDPOINTS.registerByInvitation, method: 'POST', data: body })
 
 export const postPasswordReset = (body: PasswordResetRequest) =>
   customInstance<void>({ url: AUTH_ENDPOINTS.passwordReset, method: 'POST', data: body })
@@ -113,6 +117,12 @@ export function useLogout() {
 
 export function useRegister() {
   return useMutation<User, AuthError, RegisterRequest>({ mutationFn: postRegister })
+}
+
+export function useRegisterByInvitation() {
+  return useMutation<User, AuthError, RegisterByInvitationRequest>({
+    mutationFn: postRegisterByInvitation,
+  })
 }
 
 export function usePasswordReset() {

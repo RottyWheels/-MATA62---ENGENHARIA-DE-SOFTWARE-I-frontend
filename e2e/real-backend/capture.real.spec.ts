@@ -1,75 +1,18 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 
+import { confirmedAccount, loginThroughUi, writeHeaders } from './helpers.js'
+
 // Backend real (ver e2e/playwright.real.config.ts), com o Chromium da captura acessando a
 // internet: conta com créditos → captura de tela → gravação ao vivo → parar → registros.
 // O backend precisa aceitar a origem do WebSocket: CAPTURE_ALLOWED_ORIGINS com
 // http://localhost:5174.
-const MAILPIT = process.env.MAILPIT_URL ?? 'http://localhost:8025'
 /** Página pública e estável para o navegador da captura abrir. */
 const SITE = process.env.CAPTURE_TEST_URL ?? 'https://example.com/'
 
-/** CPF válido e aleatório: o backend não aceita o mesmo CPF em duas contas. */
-function randomCpf() {
-  const digits = Array.from({ length: 9 }, () => Math.floor(Math.random() * 10))
-  for (const length of [9, 10]) {
-    const sum = digits.reduce((acc, d, i) => acc + d * (length + 1 - i), 0)
-    digits.push(((sum * 10) % 11) % 10)
-  }
-  return digits.join('')
-}
-
-/** Cabeçalhos de escrita: CSRF do cookie e, se dada, a organização ativa. */
-async function writeHeaders(page: Page, organizationId?: string) {
-  await page.request.get('/api/auth/csrf')
-  const cookies = await page.context().cookies()
-  const xsrf = cookies.find((c) => c.name === 'XSRF-TOKEN')?.value ?? ''
-  return {
-    'X-XSRF-TOKEN': decodeURIComponent(xsrf),
-    ...(organizationId && { 'X-Organizacao-Id': organizationId }),
-  }
-}
-
-async function confirmationToken(request: APIRequestContext, to: string) {
-  let token: string | undefined
-  await expect
-    .poll(
-      async () => {
-        const search = await request.get(`${MAILPIT}/api/v1/search`, {
-          params: { query: `to:"${to}"` },
-        })
-        const { messages } = (await search.json()) as { messages: Array<{ ID: string }> }
-        if (!messages[0]) return false
-        const message = await request.get(`${MAILPIT}/api/v1/message/${messages[0].ID}`)
-        const { Text, HTML } = (await message.json()) as { Text: string; HTML: string }
-        token = /confirmar-email\?token=([\w-]+)/.exec(`${Text}\n${HTML}`)?.[1]
-        return !!token
-      },
-      { message: `e-mail de confirmação para ${to}`, timeout: 30_000 },
-    )
-    .toBe(true)
-  return token!
-}
-
 /** Conta confirmada, logada pela tela, com 50 créditos (pacote Médio, pagamento simulado). */
 async function accountWithCredits(page: Page, request: APIRequestContext) {
-  const email = `e2e-captura-${Date.now()}@veridt.test`
-  const password = 'Senha#Forte1'
-
-  const register = await page.request.post('/api/auth/register', {
-    headers: await writeHeaders(page),
-    data: { type: 'COMUM', fullName: 'Pessoa E2E Captura', email, password, cpf: randomCpf() },
-  })
-  expect(register.status(), await register.text()).toBeLessThan(300)
-  const confirm = await page.request.post('/api/auth/email-confirmation/confirm', {
-    headers: await writeHeaders(page),
-    data: { token: await confirmationToken(request, email) },
-  })
-  expect(confirm.ok(), await confirm.text()).toBe(true)
-
-  await page.goto('/login?redirect=%2Fcapturas%2Fnova')
-  await page.getByLabel('E-mail').fill(email)
-  await page.getByLabel('Senha', { exact: true }).fill(password)
-  await page.getByRole('button', { name: 'Entrar' }).click()
+  const email = await confirmedAccount(page, request, 'captura', 'Pessoa E2E Captura')
+  await loginThroughUi(page, email, '/capturas/nova')
   await expect(page.getByRole('heading', { name: 'Iniciar Registro de Conteúdo' })).toBeVisible()
 
   const organizations = (await (await page.request.get('/api/organizations')).json()) as Array<{

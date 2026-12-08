@@ -55,6 +55,9 @@ const db = {
   currentUserId: null as string | null,
 }
 
+/** Instalação dedicada: `POST /api/auth/register` responde 422 `CADASTRO_SOMENTE_POR_CONVITE`. */
+let inviteOnly = false
+
 let nextId = 1
 
 function newId() {
@@ -62,6 +65,7 @@ function newId() {
 }
 
 function seed() {
+  inviteOnly = false
   db.users.clear()
   db.currentUserId = null
   nextId = 1
@@ -152,6 +156,63 @@ export function getSessionUser(): User | undefined {
   return user ? toUser(user) : undefined
 }
 
+export function setMockInviteOnly(value: boolean) {
+  inviteOnly = value
+}
+
+/** Usuário dos mocks pelo ID (membros de uma organização). */
+export function getMockUserById(id: string): User | undefined {
+  const user = [...db.users.values()].find((u) => u.id === id)
+  return user ? toUser(user) : undefined
+}
+
+/** Encerra a sessão simulada, como o backend faz ao mudar o papel ou remover um membro. */
+export function endMockSession(userId: string) {
+  if (db.currentUserId === userId) db.currentUserId = null
+}
+
+/**
+ * Valida e grava uma conta nova, como o cadastro do backend. Devolve a resposta de erro
+ * (400 ou 409) se não puder criar. Usado pelo cadastro comum e pelo cadastro por convite.
+ */
+export function createMockUser(body: RegisterRequest, emailConfirmed: boolean) {
+  const email = body.email.trim().toLowerCase()
+  const oab = body.oabRegistrations ?? []
+
+  const errors: NonNullable<ProblemDetail['errors']> = []
+  if (body.type === 'ADVOGADO' && oab.length === 0) {
+    errors.push({
+      field: 'oabRegistrations',
+      message: 'obrigatório para advogado: informe ao menos uma inscrição',
+    })
+  }
+  if (body.type !== 'ADVOGADO' && oab.length > 0) {
+    errors.push({ field: 'oabRegistrations', message: 'só pode ser informado por advogado' })
+  }
+  if (errors.length > 0) return problem(400, 'DADOS_INVALIDOS', 'Dados inválidos.', errors)
+
+  // Como o backend: conflitos vêm um por vez, sem `errors[]`, identificados pelo `code`.
+  if (db.users.has(email)) return problem(409, 'EMAIL_JA_CADASTRADO', 'E-mail já cadastrado.')
+  if ([...db.users.values()].some((u) => u.cpf === body.cpf)) {
+    return problem(409, 'CPF_JA_CADASTRADO', 'CPF já cadastrado.')
+  }
+
+  const user: StoredUser = {
+    id: newId(),
+    fullName: body.fullName,
+    email,
+    password: body.password,
+    cpf: body.cpf,
+    type: body.type,
+    oabRegistrations: oab,
+    createdAt: new Date().toISOString(),
+    // No cadastro comum, o login só funciona depois do link; no convite, o e-mail já vale.
+    emailConfirmed,
+  }
+  db.users.set(email, user)
+  return user
+}
+
 const unauthenticated = () => problem(401, 'NAO_AUTENTICADO', 'Autenticação necessária.')
 
 export const authHandlers = [
@@ -199,43 +260,18 @@ export const authHandlers = [
 
   http.post('*/api/auth/register', async ({ request }) => {
     await delay()
+    if (inviteOnly) {
+      return problem(
+        422,
+        'CADASTRO_SOMENTE_POR_CONVITE',
+        'Nesta instalação, o cadastro é feito só pelo link do convite.',
+      )
+    }
     const body = (await request.json()) as RegisterRequest
-    const email = body.email.trim().toLowerCase()
-    const oab = body.oabRegistrations ?? []
-
-    const errors: NonNullable<ProblemDetail['errors']> = []
-    if (body.type === 'ADVOGADO' && oab.length === 0) {
-      errors.push({
-        field: 'oabRegistrations',
-        message: 'obrigatório para advogado: informe ao menos uma inscrição',
-      })
-    }
-    if (body.type !== 'ADVOGADO' && oab.length > 0) {
-      errors.push({ field: 'oabRegistrations', message: 'só pode ser informado por advogado' })
-    }
-    if (errors.length > 0) return problem(400, 'DADOS_INVALIDOS', 'Dados inválidos.', errors)
-
-    // Como o backend: conflitos vêm um por vez, sem `errors[]`, identificados pelo `code`.
-    if (db.users.has(email)) return problem(409, 'EMAIL_JA_CADASTRADO', 'E-mail já cadastrado.')
-    if ([...db.users.values()].some((u) => u.cpf === body.cpf)) {
-      return problem(409, 'CPF_JA_CADASTRADO', 'CPF já cadastrado.')
-    }
-
-    const user: StoredUser = {
-      id: newId(),
-      fullName: body.fullName,
-      email,
-      password: body.password,
-      cpf: body.cpf,
-      type: body.type,
-      oabRegistrations: oab,
-      createdAt: new Date().toISOString(),
-      // A conta nasce sem o e-mail confirmado: o login só funciona depois do link.
-      emailConfirmed: false,
-    }
-    db.users.set(email, user)
-    sendConfirmationEmail(user)
-    return HttpResponse.json(toUser(user), { status: 201 })
+    const created = createMockUser(body, false)
+    if (created instanceof Response) return created
+    sendConfirmationEmail(created)
+    return HttpResponse.json(toUser(created), { status: 201 })
   }),
 
   http.post('*/api/auth/password-reset', async ({ request }) => {

@@ -43,6 +43,9 @@ export type RegisterRequest = {
   oabRegistrations?: OabRegistration[]
 }
 
+/** Cadastro pelo link do convite: sem e-mail (vem do convite, já confirmado), com o `token`. */
+export type RegisterByInvitationRequest = Omit<RegisterRequest, 'email'> & { token: string }
+
 export type PasswordResetRequest = {
   email: string
 }

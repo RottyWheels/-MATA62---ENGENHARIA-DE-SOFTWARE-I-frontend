@@ -138,35 +138,41 @@ function validateOabRegistrations(registrations: OabRegistrationFormValue[], ctx
   })
 }
 
-export const registerSchema = z
-  .object({
-    type: z.enum(['ADVOGADO', 'COMUM'], { error: 'Selecione o tipo de cadastro.' }),
-    fullName: z
-      .string()
-      .trim()
-      .min(1, 'Informe o nome completo.')
-      .max(FULL_NAME_MAX_LENGTH, `O nome deve ter no máximo ${FULL_NAME_MAX_LENGTH} caracteres.`)
-      .refine((v) => v.split(/\s+/).length >= 2, 'Informe nome e sobrenome.'),
-    email,
-    password: newPassword,
-    confirmPassword: z.string().min(1, 'Confirme a senha.'),
-    cpf: z.string().min(1, 'Informe o CPF.').refine(isValidCpf, 'CPF inválido.'),
-    // Inscrições na OAB, cada uma com número e UF em campos separados: só aparecem e
-    // só são obrigatórias para advogado.
-    oabRegistrations: z
-      .array(
-        z.object({ number: z.string(), state: z.string(), type: z.enum(OAB_REGISTRATION_TYPES) }),
-      )
-      .max(OAB_MAX_REGISTRATIONS, `Informe no máximo ${OAB_MAX_REGISTRATIONS} inscrições.`),
-  })
-  .superRefine(
-    (data, ctx) => {
-      passwordsMatch(data, ctx)
-      if (data.type === 'ADVOGADO') validateOabRegistrations(data.oabRegistrations, ctx)
-    },
-    // Roda mesmo com erros em outros campos, para mostrar tudo de uma vez.
-    { when: () => true },
-  )
+const registerFields = z.object({
+  type: z.enum(['ADVOGADO', 'COMUM'], { error: 'Selecione o tipo de cadastro.' }),
+  fullName: z
+    .string()
+    .trim()
+    .min(1, 'Informe o nome completo.')
+    .max(FULL_NAME_MAX_LENGTH, `O nome deve ter no máximo ${FULL_NAME_MAX_LENGTH} caracteres.`)
+    .refine((v) => v.split(/\s+/).length >= 2, 'Informe nome e sobrenome.'),
+  email,
+  password: newPassword,
+  confirmPassword: z.string().min(1, 'Confirme a senha.'),
+  cpf: z.string().min(1, 'Informe o CPF.').refine(isValidCpf, 'CPF inválido.'),
+  // Inscrições na OAB, cada uma com número e UF em campos separados: só aparecem e
+  // só são obrigatórias para advogado.
+  oabRegistrations: z
+    .array(
+      z.object({ number: z.string(), state: z.string(), type: z.enum(OAB_REGISTRATION_TYPES) }),
+    )
+    .max(OAB_MAX_REGISTRATIONS, `Informe no máximo ${OAB_MAX_REGISTRATIONS} inscrições.`),
+})
+
+function registerChecks(data: Omit<z.infer<typeof registerFields>, 'email'>, ctx: z.RefinementCtx) {
+  passwordsMatch(data, ctx)
+  if (data.type === 'ADVOGADO') validateOabRegistrations(data.oabRegistrations, ctx)
+}
+
+// Roda mesmo com erros em outros campos, para mostrar tudo de uma vez.
+const always = { when: () => true }
+
+export const registerSchema = registerFields.superRefine(registerChecks, always)
+
+/** Cadastro pelo link do convite: o e-mail vem do convite, então o campo não é conferido. */
+export const invitationRegisterSchema = registerFields
+  .extend({ email: z.string() })
+  .superRefine(registerChecks, always)
 
 export type RegisterFormValues = z.infer<typeof registerSchema>
 

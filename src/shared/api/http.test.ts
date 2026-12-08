@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { server } from '@/mocks/server'
 
+import { setDisplayedOrganizationId } from './active-organization'
 import { buildLoginRedirect, http, setUnauthorizedHandler } from './http'
 
 const url = (path: string) => new URL(`/api${path}`, window.location.origin).toString()
@@ -52,6 +53,37 @@ describe('http', () => {
 
     await expect(http.post('/auth/login', {})).rejects.toThrow()
     expect(spy).not.toHaveBeenCalled()
+  })
+
+  it('manda X-Organizacao-Id em membros e convites, mas não na lista nem na troca', async () => {
+    const headers = new Map<string, string | null>()
+    server.use(
+      mswHttp.all(url('/organizations*'), ({ request }) => {
+        headers.set(
+          `${request.method} ${new URL(request.url).pathname}`,
+          request.headers.get('X-Organizacao-Id'),
+        )
+        return new HttpResponse(null, { status: 204 })
+      }),
+    )
+    setDisplayedOrganizationId('org-1')
+    try {
+      await http.get('/organizations')
+      await http.put('/organizations/active', {})
+      await http.post('/organizations', {})
+      await http.post('/organizations/active/invitations', {})
+      await http.put('/organizations/active/members/u1/role', {})
+    } finally {
+      setDisplayedOrganizationId(undefined)
+    }
+
+    expect(Object.fromEntries(headers)).toEqual({
+      'GET /api/organizations': null,
+      'PUT /api/organizations/active': null,
+      'POST /api/organizations': null,
+      'POST /api/organizations/active/invitations': 'org-1',
+      'PUT /api/organizations/active/members/u1/role': 'org-1',
+    })
   })
 
   it('monta o redirect com a rota atual', () => {

@@ -6,7 +6,13 @@ export {
   useActiveOrganization,
   useOrganizations,
 } from './api/organizations'
-export type { Organization, OrganizationType, Role } from './api/types'
+export {
+  INVALID_INVITATION,
+  INVITATION_FOR_OTHER_EMAIL,
+  MANAGEMENT_ENDPOINTS,
+  useAcceptInvitation,
+} from './api/management'
+export type { Invitation, Member, Organization, OrganizationType, Role } from './api/types'
 export { OrganizationSwitcher } from './components/OrganizationSwitcher'
 export { RequirePermission } from './components/RequirePermission'
 export { useOrganizationSync } from './hooks/useOrganizationSync'
