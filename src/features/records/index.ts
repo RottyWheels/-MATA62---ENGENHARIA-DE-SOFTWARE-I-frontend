@@ -3,6 +3,7 @@
 
 export type {
   Page,
+  RecordAnchoring,
   RecordDetails,
   RecordFile,
   RecordFileKind,

@@ -4,6 +4,7 @@ import type {
   Page,
   RecordDetails,
   RecordFile,
+  RecordAnchoring,
   RecordFileKind,
   RecordStatus,
   RecordSummary,
@@ -24,6 +25,12 @@ const DAY = 24 * HOUR
 /** Quanto tempo um registro "em andamento" dos mocks leva para concluir. */
 export const MOCK_PROCESSING_MS = 20_000
 
+/** Quanto tempo a ancoragem (carimbo do tempo) leva nos mocks depois de o registro terminar. */
+export const MOCK_ANCHORING_MS = 5_000
+
+/** Registro de exemplo com a ancoragem ainda pendente (para ver o estado na tela). */
+export const MOCK_PENDING_ANCHOR_NUMBER = 126
+
 /** ID (UUID) do registro de exemplo com este número. */
 export const mockRecordId = (number: number) =>
   `00000000-0000-4000-b000-${String(number).padStart(12, '0')}`
@@ -34,6 +41,10 @@ type StoredRecord = RecordSummary & {
   organizationId: string
   readyAt?: number
   corrupted?: boolean
+  anchoring: RecordAnchoring | null
+  anchoredAt: string | null
+  /** Momento em que a ancoragem pendente vira `ANCORADA`. */
+  anchorAt?: number
 }
 
 type NewFile = Pick<RecordFile, 'name' | 'kind' | 'sizeBytes' | 'capturedAt'>
@@ -111,6 +122,17 @@ function sample(
     // Interrompido: só as partes já salvas.
     files: withHashes(id, url, sampleFiles(start).slice(0, status === 'INTERROMPIDO' ? 1 : 3)),
     ...(status === 'EM_ANDAMENTO' && { readyAt: now + MOCK_PROCESSING_MS }),
+    // Terminados já ancorados, exceto o de exemplo com a ancoragem pendente (sem prazo).
+    anchoring:
+      status === 'EM_ANDAMENTO'
+        ? null
+        : number === MOCK_PENDING_ANCHOR_NUMBER
+          ? 'PENDENTE'
+          : 'ANCORADA',
+    anchoredAt:
+      status === 'EM_ANDAMENTO' || number === MOCK_PENDING_ANCHOR_NUMBER
+        ? null
+        : new Date(start + 277_000).toISOString(),
   }
 }
 
@@ -139,6 +161,23 @@ export function completeMockRecord(id: string) {
   record.status = 'CONCLUIDO'
   record.finishedAt = new Date().toISOString()
   delete record.readyAt
+  startAnchoring(record)
+}
+
+/** Depois de terminar com arquivos, a evidência fica pendente até o carimbo chegar. */
+function startAnchoring(record: StoredRecord) {
+  if (record.files.length === 0) return
+  record.anchoring = 'PENDENTE'
+  record.anchorAt = Date.now() + MOCK_ANCHORING_MS
+}
+
+/** Testes: ancora na hora um registro com a ancoragem pendente. */
+export function anchorMockRecord(id: string) {
+  const record = records.find((r) => r.id === id)
+  if (!record || record.anchoring !== 'PENDENTE') return
+  record.anchoring = 'ANCORADA'
+  record.anchoredAt = new Date().toISOString()
+  delete record.anchorAt
 }
 
 /** Testes: a exportação deste registro passa a falhar na verificação de integridade. */
@@ -160,7 +199,16 @@ export function addMockRecord(input: {
 }) {
   const number = Math.max(0, ...records.map((r) => r.number)) + 1
   const id = mockRecordId(number)
-  records.unshift({ ...input, id, number, status: 'EM_ANDAMENTO', finishedAt: null, files: [] })
+  records.unshift({
+    ...input,
+    id,
+    number,
+    status: 'EM_ANDAMENTO',
+    finishedAt: null,
+    files: [],
+    anchoring: null,
+    anchoredAt: null,
+  })
   return { id, number }
 }
 
@@ -179,12 +227,14 @@ export function endMockRecord(id: string, status: 'CONCLUIDO' | 'INTERROMPIDO') 
   record.status = status
   record.finishedAt = new Date().toISOString()
   delete record.readyAt
+  startAnchoring(record)
 }
 
 function recordsOf(organizationId: string) {
   const now = Date.now()
   for (const record of records) {
     if (record.readyAt !== undefined && record.readyAt <= now) completeMockRecord(record.id)
+    if (record.anchorAt !== undefined && record.anchorAt <= now) anchorMockRecord(record.id)
   }
   return records.filter((r) => r.organizationId === organizationId)
 }
@@ -195,7 +245,7 @@ function toSummary(r: StoredRecord): RecordSummary {
 }
 
 function toDetails(record: StoredRecord): RecordDetails {
-  const { files, responsible } = record
+  const { files, responsible, anchoring, anchoredAt } = record
   const imageCount = files.filter((f) => f.kind === 'IMAGEM').length
   return {
     ...toSummary(record),
@@ -203,6 +253,8 @@ function toDetails(record: StoredRecord): RecordDetails {
     dataTypes: [...new Set(files.map((f) => f.kind))],
     imageCount,
     videoCount: files.length - imageCount,
+    anchoring,
+    anchoredAt,
     files,
   }
 }
@@ -215,6 +267,19 @@ const notFound = () => problem(404, 'REGISTRO_NAO_ENCONTRADO', 'Registro não en
 const EMPTY_ZIP = new Uint8Array([
   0x50, 0x4b, 0x05, 0x06, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
 ])
+
+/** PDF mínimo (uma página em branco), só para o download dos mocks. */
+const MINIMAL_PDF = new TextEncoder().encode(
+  [
+    '%PDF-1.4',
+    '1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj',
+    '2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj',
+    '3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]>>endobj',
+    'trailer<</Root 1 0 R>>',
+    '%%EOF',
+    '',
+  ].join('\n'),
+)
 
 export const recordsHandlers = [
   http.get('*/api/records', async ({ request }) => {
@@ -279,6 +344,27 @@ export const recordsHandlers = [
     return new HttpResponse(EMPTY_ZIP, {
       headers: {
         'Content-Type': 'application/zip',
+        'Content-Disposition': `attachment; filename="${filename}"`,
+      },
+    })
+  }),
+
+  http.get('*/api/records/:id/report', async ({ params, request }) => {
+    await delay(300)
+    const access = authorize(request, 'EXPORTAR_REGISTROS')
+    if (access instanceof Response) return access
+    const record = recordsOf(access.organizationId).find((r) => r.id === params.id)
+    if (!record) return notFound()
+    if (record.anchoring !== 'ANCORADA') {
+      return problem(409, 'RELATORIO_PENDENTE', 'O relatório fica pronto depois da ancoragem.')
+    }
+    if (record.corrupted) {
+      return problem(422, 'INTEGRIDADE_VIOLADA', 'O relatório não confere com o hash registrado.')
+    }
+    const filename = `relatorio-${String(record.number).padStart(6, '0')}.pdf`
+    return new HttpResponse(MINIMAL_PDF, {
+      headers: {
+        'Content-Type': 'application/pdf',
         'Content-Disposition': `attachment; filename="${filename}"`,
       },
     })
