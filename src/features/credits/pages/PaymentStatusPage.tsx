@@ -7,6 +7,7 @@ import { Button } from '@/shared/components/ui/button'
 import { Card, CardContent } from '@/shared/components/ui/card'
 import { Skeleton } from '@/shared/components/ui/skeleton'
 import { formatCurrency, formatDateTime, formatNumber } from '@/shared/lib/format'
+import { parseHttpUrl } from '@/shared/lib/validators'
 
 import { usePayment } from '../api/credits'
 import type { PaymentMethod } from '../api/types'
@@ -27,14 +28,9 @@ const methodLabel = (method: string) =>
 /** O checkout do Mercado Pago é outro site; sem provedor, o backend aponta para esta própria página. */
 function externalCheckout(checkoutUrl: string | undefined) {
   if (!checkoutUrl) return undefined
-  let url: URL
-  try {
-    url = new URL(checkoutUrl, window.location.origin)
-  } catch {
-    return undefined
-  }
-  // Só http(s) vira link: esquemas como `javascript:`/`data:` têm origin "null" e não podem ser clicáveis.
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') return undefined
+  // Só http(s) vira link: esquemas como `javascript:`/`data:` e URLs malformadas não podem ser clicáveis.
+  const url = parseHttpUrl(checkoutUrl, window.location.origin)
+  if (!url) return undefined
   return url.origin === window.location.origin ? undefined : url.href
 }
 

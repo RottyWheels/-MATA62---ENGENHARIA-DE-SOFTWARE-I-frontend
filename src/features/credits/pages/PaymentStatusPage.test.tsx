@@ -113,13 +113,17 @@ describe('PaymentStatusPage', () => {
     )
   })
 
-  it('checkoutUrl com esquema perigoso não vira link', async () => {
+  it.each([
+    ['javascript:', 'javascript:alert(1)'],
+    ['data:', 'data:text/html,<script>alert(1)</script>'],
+    ['malformada', 'http://['],
+  ])('checkoutUrl %s não vira link', async (_label, checkoutUrl) => {
     mockPayment({
       ...base,
       status: 'PENDENTE',
       decidedAt: undefined,
       expiresAt: '2026-11-11T10:00:00Z',
-      checkoutUrl: 'javascript:alert(1)',
+      checkoutUrl,
     })
     renderRoutes(routes, '/creditos/pagamento/pg-9')
 
