@@ -30,9 +30,13 @@ export const putActiveOrganization = (organizationId: string) =>
 
 export const getOrganizationsQueryKey = () => ['organizations'] as const
 
-/** Tudo no cache pertence à organização ativa, menos o usuário e a lista de organizações. */
+/**
+ * Tudo no cache pertence à organização ativa, menos o usuário, a lista de organizações e o que
+ * é da instalação (`installation`, como o modo dos créditos).
+ */
+const NOT_ORGANIZATION_DATA = new Set<unknown>(['me', 'organizations', 'installation'])
 const isOrganizationData = ({ queryKey }: { queryKey: readonly unknown[] }) =>
-  queryKey[0] !== 'me' && queryKey[0] !== 'organizations'
+  !NOT_ORGANIZATION_DATA.has(queryKey[0])
 
 /**
  * Passa a mostrar outra organização: cancela o que está em andamento e zera o cache (só

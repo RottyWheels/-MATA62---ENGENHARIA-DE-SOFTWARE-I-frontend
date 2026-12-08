@@ -1,8 +1,11 @@
 import { CircleAlertIcon, UserMinusIcon } from 'lucide-react'
+import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
+import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
 
-import { useMe } from '@/features/auth'
+import { refreshCsrf, useMe } from '@/features/auth'
+import { setDisplayedOrganizationId } from '@/shared/api/active-organization'
 import { getErrorMessage, getProblemDetail } from '@/shared/api/problem-detail'
 import { Alert, AlertDescription, AlertTitle } from '@/shared/components/ui/alert'
 import { Button } from '@/shared/components/ui/button'
@@ -47,10 +50,22 @@ export function MembersSection() {
   const changeRole = useChangeMemberRole()
   const remove = useRemoveMember()
   const [pending, setPending] = useState<PendingAction | null>(null)
+  const queryClient = useQueryClient()
+  const navigate = useNavigate()
+
+  /** O backend encerrou a própria sessão: sai já, em vez de esperar o próximo 401. */
+  const endOwnSession = async (description: string) => {
+    queryClient.clear()
+    setDisplayedOrganizationId(undefined)
+    toast.info('Sua sessão foi encerrada', { description })
+    await refreshCsrf()
+    await navigate('/login', { replace: true })
+  }
 
   const confirm = () => {
     if (!pending) return
     const { member } = pending
+    const isOwn = member.userId === me?.id
     const onError = (error: unknown) => {
       setPending(null)
       toast.error(
@@ -69,6 +84,12 @@ export function MembersSection() {
         {
           onSuccess: (updated) => {
             setPending(null)
+            if (isOwn) {
+              void endOwnSession(
+                `Agora você é ${ROLE_LABEL[updated.role]}. Entre de novo para continuar.`,
+              )
+              return
+            }
             toast.success('Papel alterado', {
               description: `${updated.fullName} agora é ${ROLE_LABEL[updated.role]}.`,
             })
@@ -80,6 +101,10 @@ export function MembersSection() {
       remove.mutate(member.userId, {
         onSuccess: () => {
           setPending(null)
+          if (isOwn) {
+            void endOwnSession('Você saiu da organização. Entre de novo para continuar.')
+            return
+          }
           toast.success('Membro removido', {
             description: `${member.fullName} saiu da organização.`,
           })

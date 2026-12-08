@@ -1,5 +1,5 @@
 import { CircleAlertIcon, CircleCheckIcon, LoaderCircleIcon, MailIcon } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 
@@ -14,7 +14,16 @@ import {
   useAcceptInvitation,
 } from '../api/management'
 import { useSelectOrganization } from '../api/organizations'
+import {
+  forgetInvitationToken,
+  INVITATION_PATH,
+  readInvitationToken,
+  rememberInvitationToken,
+} from '../lib/invitation-token'
 import { publishOrganizationChange } from '../lib/tab-sync'
+
+/** Login que volta ao convite; o token fica guardado na aba, não na URL. */
+const LOGIN_BACK_TO_INVITATION = `/login?redirect=${encodeURIComponent(INVITATION_PATH)}`
 
 /**
  * Convite inválido, vencido, revogado ou usado (422) e token malformado (400 no campo `token`).
@@ -64,6 +73,7 @@ function AcceptInvitation({ token, email }: { token: string; email: string }) {
   const onAccept = () =>
     accept.mutate(token, {
       onSuccess: async ({ organizationId }) => {
+        forgetInvitationToken()
         toast.success('Convite aceito', { description: 'Você agora faz parte da organização.' })
         try {
           // O aceite não troca a organização ativa: passa a mostrar a do convite.
@@ -74,7 +84,9 @@ function AcceptInvitation({ token, email }: { token: string; email: string }) {
         }
       },
       onError: (error) => {
-        if (isInvalidInvitation(error)) setInvalid(true)
+        if (!isInvalidInvitation(error)) return
+        forgetInvitationToken()
+        setInvalid(true)
       },
     })
 
@@ -82,9 +94,7 @@ function AcceptInvitation({ token, email }: { token: string; email: string }) {
     try {
       await logout.mutateAsync()
     } finally {
-      await navigate(`/login?redirect=${encodeURIComponent(`/convite?token=${token}`)}`, {
-        replace: true,
-      })
+      await navigate(LOGIN_BACK_TO_INVITATION, { replace: true })
     }
   }
 
@@ -133,7 +143,7 @@ function AcceptInvitation({ token, email }: { token: string; email: string }) {
 function JoinByInvitation({ token }: { token: string }) {
   const [mode, setMode] = useState<'choose' | 'register' | 'done'>('choose')
   const [invalid, setInvalid] = useState(false)
-  const loginLink = `/login?redirect=${encodeURIComponent(`/convite?token=${token}`)}`
+  const loginLink = LOGIN_BACK_TO_INVITATION
 
   if (invalid) return <InvalidInvitation />
 
@@ -171,9 +181,13 @@ function JoinByInvitation({ token }: { token: string }) {
       >
         <RegisterForm
           invitationToken={token}
-          onRegistered={() => setMode('done')}
+          onRegistered={() => {
+            forgetInvitationToken()
+            setMode('done')
+          }}
           onInvitationError={(error) => {
             if (!isInvalidInvitation(error)) return false
+            forgetInvitationToken()
             setInvalid(true)
             return true
           }}
@@ -205,13 +219,27 @@ function JoinByInvitation({ token }: { token: string }) {
 
 /**
  * Destino do link do convite (`/convite?token=…`, `INVITATION_URL` no backend). Nada é enviado
- * ao abrir a página: o aceite e o cadastro são ações da pessoa. O token fica na URL para
- * sobreviver ao login (`?redirect=`).
+ * ao abrir a página: o aceite e o cadastro são ações da pessoa. O token sai da URL logo depois
+ * de lido e fica guardado na aba para sobreviver ao login (`?redirect=/convite`).
  */
 export function InvitationPage() {
   const [searchParams] = useSearchParams()
-  const token = searchParams.get('token')?.trim() ?? ''
+  const navigate = useNavigate()
+  const [token] = useState(() => {
+    const fromLink = searchParams.get('token')?.trim()
+    if (!fromLink) return readInvitationToken()
+    rememberInvitationToken(fromLink)
+    return fromLink
+  })
+  const hadTokenParam = useRef(searchParams.has('token'))
   const me = useMe()
+
+  useEffect(() => {
+    // Tira o token da URL (history.replaceState) para ele não ficar no histórico.
+    if (!hadTokenParam.current) return
+    hadTokenParam.current = false
+    void navigate({ search: '' }, { replace: true })
+  }, [navigate])
 
   if (!token) return <InvalidInvitation />
   if (me.isPending) {

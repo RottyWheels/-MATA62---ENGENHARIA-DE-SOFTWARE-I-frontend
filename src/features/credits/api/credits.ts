@@ -164,30 +164,55 @@ export const postGrant = (body: ContractGrantRequest, idempotencyKey: string) =>
 
 export const getGrantsQueryKey = () => ['credits', 'grants'] as const
 
-const isNotFound = (error: unknown) => isAxiosError(error) && error.response?.status === 404
-
-/**
- * As 50 concessões mais recentes da organização ativa. Também diz o modo da instalação: a rota
- * só existe por contrato, então 404 é uma instalação que vende créditos (sem nova tentativa).
- */
+/** As 50 concessões mais recentes da organização ativa (só existe numa instalação por contrato). */
 export function useGrants() {
   return useQuery<ContractGrant[], CreditsError>({
     queryKey: getGrantsQueryKey(),
     queryFn: ({ signal }) => getGrants(signal),
-    retry: (failures, error) => !isNotFound(error) && failures < 2,
     staleTime: 60_000,
   })
 }
 
 /**
- * Modo da instalação: `CONTRATO` se `GET /api/credits/grants` responde, `COMPRA` se ela não
- * existe (404) ou falhou; `undefined` enquanto consulta.
+ * O modo é da instalação, não da organização: a chave fica fora do que a troca de organização
+ * zera (`installation`), para o menu e a página não piscarem a cada troca.
  */
+export const getCreditsModeQueryKey = () => ['installation', 'credits-mode'] as const
+
+/**
+ * `GET /api/credits/grants` só existe por contrato. 404 é uma instalação que vende créditos;
+ * resposta ou 403 (a rota existe, o papel é que não permite) é contrato. Outras falhas (5xx,
+ * rede) não dizem o modo: a consulta falha e tenta de novo. Sem toasts globais: é uma sondagem
+ * feita em toda tela, a pessoa não pediu nada.
+ */
+export async function probeCreditsMode(signal?: AbortSignal): Promise<CreditsMode> {
+  try {
+    await customInstance<unknown>({
+      url: CREDITS_ENDPOINTS.grants,
+      method: 'GET',
+      signal,
+      skipGlobalErrorHandler: true,
+    })
+    return 'CONTRATO'
+  } catch (error) {
+    const status = isAxiosError(error) ? error.response?.status : undefined
+    if (status === 404) return 'COMPRA'
+    if (status === 403) return 'CONTRATO'
+    throw error
+  }
+}
+
+export function useCreditsModeQuery() {
+  return useQuery<CreditsMode, CreditsError>({
+    queryKey: getCreditsModeQueryKey(),
+    queryFn: ({ signal }) => probeCreditsMode(signal),
+    staleTime: Infinity,
+  })
+}
+
+/** Modo da instalação; `undefined` enquanto consulta ou se a consulta falhou. */
 export function useCreditsMode(): CreditsMode | undefined {
-  const grants = useGrants()
-  if (grants.isSuccess) return 'CONTRATO'
-  if (grants.isError) return 'COMPRA'
-  return undefined
+  return useCreditsModeQuery().data
 }
 
 export function useGrantCredits() {

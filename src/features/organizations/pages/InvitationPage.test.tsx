@@ -1,5 +1,5 @@
 import { screen, waitFor } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 
 import {
   MOCK_ADMIN_OFFICE_ID,
@@ -24,6 +24,8 @@ type Organization = { id: string; active: boolean }
 const organizations = async () => (await http.get<Organization[]>('/organizations')).data
 
 describe('InvitationPage', () => {
+  beforeEach(() => sessionStorage.clear())
+
   it('sem token, avisa que o convite é inválido', async () => {
     renderRoutes(routes, '/convite')
     expect(await screen.findByText('Convite inválido')).toBeInTheDocument()
@@ -51,9 +53,19 @@ describe('InvitationPage', () => {
 
     await user.click(screen.getByRole('button', { name: 'Entrar com outra conta' }))
     await waitFor(() => expect(router.state.location.pathname).toBe('/login'))
-    expect(router.state.location.search).toBe(
-      `?redirect=${encodeURIComponent(`/convite?token=${MOCK_DEMO_INVITATION_TOKEN}`)}`,
-    )
+    expect(router.state.location.search).toBe(`?redirect=${encodeURIComponent('/convite')}`)
+  })
+
+  it('tira o token da URL e o recupera ao voltar do login', async () => {
+    const first = renderRoutes(routes, `/convite?token=${MOCK_DEMO_INVITATION_TOKEN}`)
+    await waitFor(() => expect(first.router.state.location.search).toBe(''))
+    first.unmount()
+
+    await loginAsDemo()
+    const { user, router } = renderRoutes(routes, '/convite')
+    await user.click(await screen.findByRole('button', { name: 'Aceitar convite' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/registros'))
+    expect(sessionStorage.length).toBe(0)
   })
 
   it('token usado ou vencido mostra o convite inválido', async () => {
@@ -68,10 +80,7 @@ describe('InvitationPage', () => {
     renderRoutes(routes, `/convite?token=${MOCK_DEMO_INVITATION_TOKEN}`)
 
     const link = await screen.findByRole('link', { name: 'Já tenho conta: entrar' })
-    expect(link).toHaveAttribute(
-      'href',
-      `/login?redirect=${encodeURIComponent(`/convite?token=${MOCK_DEMO_INVITATION_TOKEN}`)}`,
-    )
+    expect(link).toHaveAttribute('href', `/login?redirect=${encodeURIComponent('/convite')}`)
   })
 
   it('sem conta, cadastra pelo convite sem pedir o e-mail', async () => {

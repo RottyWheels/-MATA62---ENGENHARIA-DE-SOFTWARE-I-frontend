@@ -200,4 +200,25 @@ describe('useCaptureSocket com o WebSocket simulado', () => {
     expect(ended).toBe(1)
     expect(result.current.send({ type: 'back' })).toBe(false)
   })
+  it('ao desligar ou trocar de captura, não guarda o estado nem o quadro da anterior', async () => {
+    setMockAutoRun(false)
+    await loginAsDemo()
+    const capture = await postCapture(VIDEO, key())
+    openMockSite(capture.id)
+
+    const { result, rerender } = renderHook(
+      ({ id, enabled }: { id: string | undefined; enabled: boolean }) =>
+        useCaptureSocket(id, { enabled }),
+      { initialProps: { id: capture.id as string | undefined, enabled: true } },
+    )
+    await waitFor(() => expect(result.current.lastFrame).toBeInstanceOf(Blob))
+
+    rerender({ id: capture.id, enabled: false })
+    expect(result.current.status).toBe('closed')
+    expect(result.current.lastFrame).toBeNull()
+
+    rerender({ id: 'outra-captura', enabled: true })
+    expect(result.current.status).toBe('connecting')
+    expect(result.current.lastFrame).toBeNull()
+  })
 })
