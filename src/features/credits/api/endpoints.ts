@@ -5,4 +5,6 @@ export const CREDITS_ENDPOINTS = {
   purchases: '/api/credits/purchases',
   payments: '/api/credits/payments',
   payment: (id: string) => `/api/credits/payments/${encodeURIComponent(id)}`,
+  /** Só existe com `PAYMENT_PROVIDER=contract`; nas outras instalações responde 404. */
+  grants: '/api/credits/grants',
 } as const

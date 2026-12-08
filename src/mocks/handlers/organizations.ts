@@ -68,6 +68,8 @@ const invitations: StoredInvitation[] = []
 /** Quando o demo entrou em cada organização (a pessoal, no cadastro). */
 const joinedAt = new Map<string, string>()
 let nextOrganization = 1
+/** Cadeias de auditoria quebradas de propósito (testes). */
+const brokenAudit = new Map<string, { seq: number; reason: string }>()
 
 function seedInvitation(
   organizationId: string,
@@ -99,6 +101,7 @@ export function resetOrganizationsMock() {
   extraMembers.clear()
   invitations.length = 0
   joinedAt.clear()
+  brokenAudit.clear()
   nextOrganization = 1
   balances.set(MOCK_DEMO_PERSONAL_ID, 10)
   balances.set(MOCK_OFFICE_ID, 25)
@@ -334,6 +337,29 @@ export function mockInvitationToken(organizationId: string, email: string) {
   )?.token
 }
 
+/** Testes: quebra a cadeia de auditoria de uma organização. */
+export function breakMockAuditChain(organizationId: string, seq: number, reason: string) {
+  brokenAudit.set(organizationId, { seq, reason })
+}
+
+/** Eventos de exemplo, no formato da exportação do backend (um JSON por linha). */
+function auditNdjson(organizationId: string) {
+  const events = [
+    { seq: 1, operacao: 'CRIACAO_ORGANIZACAO', resultado: 'SUCESSO' },
+    { seq: 2, operacao: 'CONVITE_ENVIADO', resultado: 'SUCESSO' },
+    { seq: 3, operacao: 'VERIFICACAO_AUDITORIA', resultado: 'SUCESSO' },
+  ]
+  return events
+    .map((event) =>
+      JSON.stringify({
+        ...event,
+        organizacaoId: organizationId,
+        ocorridoEm: new Date(Date.UTC(2026, 10, event.seq)).toISOString(),
+      }),
+    )
+    .join('\n')
+}
+
 export const organizationsHandlers = [
   http.get('*/api/organizations', () => {
     const user = getSessionUser()
@@ -496,5 +522,27 @@ export const organizationsHandlers = [
     addMembership(created.id, invitation.organizationId, invitation.role)
     const user = getMockUserById(created.id)
     return HttpResponse.json(user, { status: 201 })
+  }),
+
+  http.get('*/api/organizations/active/audit/verification', async ({ request }) => {
+    await delay()
+    const auth = authorize(request, 'GERIR_ORGANIZACAO')
+    if (auth instanceof Response) return auth
+    const broken = brokenAudit.get(auth.organizationId)
+    return HttpResponse.json(
+      broken ? { valid: false, ...broken } : { valid: true, seq: null, reason: null },
+    )
+  }),
+
+  http.get('*/api/organizations/active/audit/export', async ({ request }) => {
+    await delay()
+    const auth = authorize(request, 'GERIR_ORGANIZACAO')
+    if (auth instanceof Response) return auth
+    return new HttpResponse(auditNdjson(auth.organizationId), {
+      headers: {
+        'Content-Type': 'application/x-ndjson',
+        'Content-Disposition': `attachment; filename="auditoria-${auth.organizationId}.ndjson"`,
+      },
+    })
   }),
 ]

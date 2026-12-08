@@ -6,6 +6,7 @@ import { Button } from '@/shared/components/ui/button'
 import { Card, CardContent } from '@/shared/components/ui/card'
 
 import { useActiveOrganization } from '../api/organizations'
+import { AuditSection } from '../components/AuditSection'
 import { CreateOrganizationDialog } from '../components/CreateOrganizationDialog'
 import { InvitationsSection } from '../components/InvitationsSection'
 import { MembersSection } from '../components/MembersSection'
@@ -38,6 +39,9 @@ export function OrganizationPage() {
             </Button>
           </CardContent>
         </Card>
+        <div className="mt-6">
+          <AuditSection />
+        </div>
         <CreateOrganizationDialog open={creating} onOpenChange={setCreating} />
       </>
     )
@@ -52,6 +56,7 @@ export function OrganizationPage() {
       <div className="grid gap-6">
         <MembersSection />
         <InvitationsSection />
+        <AuditSection />
       </div>
     </>
   )

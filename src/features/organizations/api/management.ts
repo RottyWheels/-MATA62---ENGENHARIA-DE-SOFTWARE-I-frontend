@@ -1,10 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
-import { customInstance } from '@/shared/api/http'
+import { customInstance, http } from '@/shared/api/http'
+import { filenameFromDisposition } from '@/shared/lib/download'
 
 import { getOrganizationsQueryKey, type OrganizationsError } from './organizations'
 import type {
   AcceptedInvitation,
+  AuditVerification,
   CreateOrganizationRequest,
   Invitation,
   InviteRequest,
@@ -25,6 +27,8 @@ export const MANAGEMENT_ENDPOINTS = {
   resendInvitation: (id: string) => `/api/organizations/active/invitations/${id}/resend`,
   invitation: (id: string) => `/api/organizations/active/invitations/${id}`,
   accept: '/api/invitations/accept',
+  auditVerification: '/api/organizations/active/audit/verification',
+  auditExport: '/api/organizations/active/audit/export',
 } as const
 
 /** Códigos de erro tratados pelas telas. */
@@ -137,5 +141,31 @@ export function useAcceptInvitation() {
   return useMutation<AcceptedInvitation, OrganizationsError, string>({
     mutationFn: postAcceptInvitation,
     onSuccess: () => queryClient.invalidateQueries({ queryKey: getOrganizationsQueryKey() }),
+  })
+}
+
+/** Verifica a cadeia de hashes da auditoria da organização ativa (e registra a verificação). */
+export const getAuditVerification = () =>
+  customInstance<AuditVerification>({ url: MANAGEMENT_ENDPOINTS.auditVerification, method: 'GET' })
+
+/** Auditoria da organização ativa em NDJSON (um evento por linha), sem IP nem user-agent. */
+export async function getAuditExport() {
+  const response = await http.get<Blob>(MANAGEMENT_ENDPOINTS.auditExport.replace(/^\/api/, ''), {
+    responseType: 'blob',
+  })
+  const header = response.headers['content-disposition'] as string | undefined
+  return { blob: response.data, filename: filenameFromDisposition(header) ?? 'auditoria.ndjson' }
+}
+
+/** Uma ação, não um dado em cache: cada verificação entra na própria auditoria. */
+export function useVerifyAudit() {
+  return useMutation<AuditVerification, OrganizationsError, void>({
+    mutationFn: getAuditVerification,
+  })
+}
+
+export function useExportAudit() {
+  return useMutation<Awaited<ReturnType<typeof getAuditExport>>, OrganizationsError, void>({
+    mutationFn: getAuditExport,
   })
 }

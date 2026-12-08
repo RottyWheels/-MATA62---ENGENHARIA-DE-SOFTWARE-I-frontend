@@ -4,14 +4,24 @@ import { toast } from 'sonner'
 import { describe, expect, it, vi } from 'vitest'
 
 import { RequirePermission } from '@/features/organizations'
-import { MOCK_ADMIN_OFFICE_ID, MOCK_OFFICE_ID } from '@/mocks/handlers/organizations'
+import {
+  breakMockAuditChain,
+  MOCK_ADMIN_OFFICE_ID,
+  MOCK_OFFICE_ID,
+} from '@/mocks/handlers/organizations'
 import { server } from '@/mocks/server'
 import { problem } from '@/mocks/utils'
 import { http } from '@/shared/api/http'
+import { saveBlob } from '@/shared/lib/download'
 import { renderRoutes } from '@/test/render'
 import { loginAsDemo } from '@/test/session'
 
 import { OrganizationPage } from './OrganizationPage'
+
+vi.mock(import('@/shared/lib/download'), async (importOriginal) => ({
+  ...(await importOriginal()),
+  saveBlob: vi.fn(),
+}))
 
 const routes = [
   {
@@ -211,5 +221,35 @@ describe('OrganizationPage', () => {
   it('quem não é administrador não vê a tela', async () => {
     await open(MOCK_OFFICE_ID)
     expect(await screen.findByText('Sem permissão')).toBeInTheDocument()
+  })
+
+  it('verifica a auditoria: íntegra', async () => {
+    const { user } = await open()
+    await user.click(await screen.findByRole('button', { name: 'Verificar integridade' }))
+    expect(await screen.findByText('Cadeia íntegra')).toBeInTheDocument()
+  })
+
+  it('verifica a auditoria: mostra o primeiro elo quebrado', async () => {
+    breakMockAuditChain(MOCK_ADMIN_OFFICE_ID, 42, 'HASH_DIVERGENTE')
+    const { user } = await open()
+    await user.click(await screen.findByRole('button', { name: 'Verificar integridade' }))
+    expect(await screen.findByText('Cadeia quebrada')).toBeInTheDocument()
+    expect(screen.getByText(/evento 42: o conteúdo do evento não confere/)).toBeInTheDocument()
+  })
+
+  it('exporta a auditoria em NDJSON com o nome do backend', async () => {
+    const { user } = await open()
+    await user.click(await screen.findByRole('button', { name: 'Exportar (NDJSON)' }))
+    await waitFor(() => expect(saveBlob).toHaveBeenCalled())
+    const [blob, filename] = vi.mocked(saveBlob).mock.calls[0]!
+    expect(filename).toBe(`auditoria-${MOCK_ADMIN_OFFICE_ID}.ndjson`)
+    const lines = (await blob.text()).split('\n')
+    expect(lines).toHaveLength(3)
+    expect(JSON.parse(lines[0]!)).toMatchObject({ seq: 1, organizacaoId: MOCK_ADMIN_OFFICE_ID })
+  })
+
+  it('a organização pessoal também tem auditoria', async () => {
+    await open(null)
+    expect(await screen.findByRole('button', { name: 'Verificar integridade' })).toBeInTheDocument()
   })
 })

@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router'
 
 import { useLogout } from '@/features/auth'
-import { useBalance } from '@/features/credits'
+import { useBalance, useCreditsMode } from '@/features/credits'
 import {
   OrganizationSwitcher,
   ROLE_PERMISSIONS,
@@ -33,9 +33,10 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
   const logout = useLogout()
   const organization = useActiveOrganization()
   const permissions = organization ? ROLE_PERMISSIONS[organization.role] : undefined
-  const items = NAV_ITEMS.filter(
-    (item) => !item.permission || permissions?.includes(item.permission),
-  )
+  const contract = useCreditsMode() === 'CONTRATO'
+  const items = NAV_ITEMS.map((item) =>
+    contract && item.contract ? { ...item, ...item.contract } : item,
+  ).filter((item) => !item.permission || permissions?.includes(item.permission))
 
   const handleLogout = async () => {
     onNavigate?.()

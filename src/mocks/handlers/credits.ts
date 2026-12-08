@@ -1,6 +1,7 @@
 import { delay, http, HttpResponse } from 'msw'
 
 import type {
+  ContractGrant,
   CreditPackage,
   Payment,
   PaymentPage,
@@ -65,6 +66,21 @@ export function failMockPaymentProvider(attempts = 1) {
   unavailableAttempts = attempts
 }
 
+/**
+ * Instalação por contrato (`PAYMENT_PROVIDER=contract`): sem pacotes, compra 422
+ * `COMPRA_INDISPONIVEL` e as rotas de concessão. No `pnpm dev`, liga com
+ * `VITE_MOCK_CREDITS_CONTRACT=true`; nos testes, com `setMockContractMode`.
+ */
+const defaultContractMode = () => import.meta.env.VITE_MOCK_CREDITS_CONTRACT === 'true'
+let contractMode = defaultContractMode()
+
+export function setMockContractMode(value: boolean) {
+  contractMode = value
+}
+
+type StoredGrant = ContractGrant & { organizationId: string; idempotencyKey: string }
+const grants: StoredGrant[] = []
+
 type StoredPayment = Payment & { organizationId: string; idempotencyKey: string }
 
 /** ID do n-ésimo pedido criado nos mocks (1, 2, …), para os testes. */
@@ -77,6 +93,8 @@ export function resetCreditsMock() {
   payments.clear()
   nextPaymentId = 1
   unavailableAttempts = 0
+  contractMode = defaultContractMode()
+  grants.length = 0
 }
 
 /** Aprova ou recusa um pedido pendente, como `PaymentConfirmationService` (repetir não faz nada). */
@@ -123,7 +141,7 @@ export const creditsHandlers = [
     await delay(150)
     const access = authorize(request, 'CONSULTAR_CREDITOS')
     if (access instanceof Response) return access
-    return HttpResponse.json(MOCK_PACKAGES)
+    return HttpResponse.json(contractMode ? [] : MOCK_PACKAGES)
   }),
 
   http.get('*/api/credits/balance', async ({ request }) => {
@@ -150,6 +168,13 @@ export const creditsHandlers = [
     )
     if (repeated) return HttpResponse.json(publicPayment(repeated), { status: 200 })
 
+    if (contractMode) {
+      return problem(
+        422,
+        'COMPRA_INDISPONIVEL',
+        'Esta instalação não vende créditos: eles são concedidos pelo administrador.',
+      )
+    }
     const body = (await request.json()) as PurchaseRequest
     const errors = billingErrors(body.billing)
     if (errors.length > 0) return problem(400, 'DADOS_INVALIDOS', 'Dados inválidos.', errors)
@@ -235,5 +260,63 @@ export const creditsHandlers = [
     const { approved } = (await request.json()) as PaymentSimulationRequest
     decideMockPayment(payment.id, approved)
     return HttpResponse.json(publicPayment(payment))
+  }),
+
+  // Só existem por contrato: nas outras instalações, o backend responde 404 (sem a rota).
+  http.get('*/api/credits/grants', async ({ request }) => {
+    await delay(150)
+    if (!contractMode) return new HttpResponse(null, { status: 404 })
+    const access = authorize(request, 'CONSULTAR_CREDITOS')
+    if (access instanceof Response) return access
+    return HttpResponse.json(
+      grants
+        .filter((g) => g.organizationId === access.organizationId)
+        .slice(-50)
+        .reverse()
+        .map(({ organizationId: _o, idempotencyKey: _k, ...grant }) => grant),
+    )
+  }),
+
+  http.post('*/api/credits/grants', async ({ request }) => {
+    await delay()
+    if (!contractMode) return new HttpResponse(null, { status: 404 })
+    const access = authorize(request, 'GERIR_ORGANIZACAO')
+    if (access instanceof Response) return access
+    const idempotencyKey = request.headers.get('Idempotency-Key') ?? ''
+    if (!IDEMPOTENCY_KEY.test(idempotencyKey)) {
+      return problem(400, 'DADOS_INVALIDOS', 'Dados inválidos.', [
+        { field: 'idempotencyKey', message: 'cabeçalho Idempotency-Key obrigatório' },
+      ])
+    }
+    const strip = ({ organizationId: _o, idempotencyKey: _k, ...grant }: StoredGrant) => grant
+    const repeated = grants.find(
+      (g) => g.organizationId === access.organizationId && g.idempotencyKey === idempotencyKey,
+    )
+    if (repeated) return HttpResponse.json(strip(repeated), { status: 200 })
+
+    const body = (await request.json()) as { quantity?: number; justification?: string }
+    const errors: NonNullable<ProblemDetail['errors']> = []
+    const quantity = body.quantity ?? 0
+    if (!Number.isInteger(quantity) || quantity < 1 || quantity > 1_000_000) {
+      errors.push({ field: 'quantity', message: 'deve estar entre 1 e 1000000' })
+    }
+    const justification = body.justification?.trim() ?? ''
+    if (!justification || justification.length > 500) {
+      errors.push({ field: 'justification', message: 'obrigatória, com até 500 caracteres' })
+    }
+    if (errors.length > 0) return problem(400, 'DADOS_INVALIDOS', 'Dados inválidos.', errors)
+
+    const grant: StoredGrant = {
+      id: crypto.randomUUID(),
+      organizationId: access.organizationId,
+      idempotencyKey,
+      quantity,
+      justification,
+      grantedBy: access.user.id,
+      createdAt: new Date().toISOString(),
+    }
+    grants.push(grant)
+    addCredits(access.organizationId, quantity)
+    return HttpResponse.json(strip(grant), { status: 201 })
   }),
 ]
