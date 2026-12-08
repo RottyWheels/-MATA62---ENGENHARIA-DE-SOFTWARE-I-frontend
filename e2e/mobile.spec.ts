@@ -35,16 +35,17 @@ test('as telas cabem em 375 px', async ({ page }) => {
   await page.keyboard.press('Escape')
 
   await page.getByRole('link', { name: 'Novo Registro' }).click()
-  await expect(page.getByText('Este registro consome 1 crédito')).toBeVisible()
+  await expect(page.getByText('A captura de tela consome 1 crédito')).toBeVisible()
   await expectNoHorizontalScroll(page, 'novo registro')
 
+  await page.getByRole('radio', { name: /Vídeo/ }).check()
   await page.getByLabel('Título do Registro').fill('Anúncio do imóvel')
   await page.getByLabel('URL do site').fill('https://imobiliaria-exemplo.com.br/anuncio/4821')
-  await page.getByRole('button', { name: 'Iniciar Registro' }).click()
-  await expect(page.getByRole('button', { name: 'Capturar Tela' })).toBeEnabled()
-  await page.getByRole('button', { name: 'Capturar Tela' }).click()
-  await expect(page.getByRole('region', { name: 'Capturas desta sessão (1)' })).toBeVisible()
-  await expectNoHorizontalScroll(page, 'sessão de captura')
+  await page.getByRole('button', { name: 'Iniciar gravação' }).click()
+  await expect(page.getByRole('button', { name: 'Parar gravação' })).toBeEnabled()
+  await expectNoHorizontalScroll(page, 'gravação ao vivo')
+  await page.getByRole('button', { name: 'Parar gravação' }).click()
+  await expect(page.getByRole('heading', { name: 'Gravação concluída' })).toBeVisible()
 
   await page.getByRole('button', { name: 'Abrir menu' }).click()
   await page.getByRole('link', { name: 'Comprar Créditos' }).click()

@@ -9,7 +9,6 @@ import { defineConfig, loadEnv } from 'vite'
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
   const backendUrl = env.VITE_BACKEND_URL || 'http://localhost:8080'
-  const wsUrl = backendUrl.replace(/^http/, 'ws')
 
   return {
     plugins: [react(), tailwindcss()],
@@ -35,8 +34,8 @@ export default defineConfig(({ mode }) => {
       port: 5173,
       // Frontend e API na mesma origem: cookie de sessão + CSRF sem CORS.
       proxy: {
-        '/api': { target: backendUrl, changeOrigin: false },
-        '/ws': { target: wsUrl, ws: true, changeOrigin: false },
+        // `ws: true`: a captura ao vivo usa WebSocket em /api/captures/{id}/live.
+        '/api': { target: backendUrl, ws: true, changeOrigin: false },
         '/v3/api-docs': { target: backendUrl, changeOrigin: false },
       },
     },

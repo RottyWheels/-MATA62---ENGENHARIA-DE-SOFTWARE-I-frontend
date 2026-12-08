@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
+import { CAPTURE_ENDPOINTS } from '../api/endpoints'
 import {
-  isFinalCaptureStatus,
-  parseServerMessage,
+  CAPTURE_ENDED_CLOSE_CODE,
   type CaptureFrame,
-  type CaptureStatus,
   type ClientMessage,
   type SocketStatus,
 } from '../types'
@@ -13,33 +12,45 @@ const INITIAL_BACKOFF_MS = 500
 const MAX_BACKOFF_MS = 10_000
 
 export function captureSocketUrl(
-  sessionId: string,
+  captureId: string,
   loc: Pick<Location, 'protocol' | 'host'> = window.location,
 ) {
   const protocol = loc.protocol === 'https:' ? 'wss' : 'ws'
-  return `${protocol}://${loc.host}/ws/capture/${encodeURIComponent(sessionId)}`
+  return `${protocol}://${loc.host}${CAPTURE_ENDPOINTS.live(captureId)}`
+}
+
+type Options = {
+  /** Conecta só enquanto a captura roda; `false` fecha a conexão. */
+  enabled: boolean
+  /** O servidor fechou com o código 4000: a captura terminou (consultar o estado). */
+  onEnded?: () => void
 }
 
 /**
- * Conexão com o navegador remoto da captura. Autenticada pelo cookie de sessão
- * (mesma origem). Reconecta com backoff exponencial até a captura terminar.
+ * Captura ao vivo: recebe os quadros JPEG (mensagens binárias) e envia as ações do usuário
+ * em JSON. Autenticada pelo cookie de sessão (mesma origem). Reconecta com backoff
+ * exponencial até o servidor fechar com o código 4000 ou `enabled` virar `false`.
  */
-export function useCaptureSocket(sessionId: string | undefined) {
+export function useCaptureSocket(captureId: string | undefined, { enabled, onEnded }: Options) {
   const [status, setStatus] = useState<SocketStatus>('connecting')
-  const [captureStatus, setCaptureStatus] = useState<CaptureStatus | null>(null)
   const [lastFrame, setLastFrame] = useState<CaptureFrame | null>(null)
   const socketRef = useRef<WebSocket | null>(null)
+  const onEndedRef = useRef(onEnded)
 
   useEffect(() => {
-    if (!sessionId) return
+    onEndedRef.current = onEnded
+  }, [onEnded])
+
+  useEffect(() => {
+    if (!captureId || !enabled) return
 
     let disposed = false
-    let finished = false
     let attempt = 0
     let retryTimer: ReturnType<typeof setTimeout> | undefined
 
     const connect = () => {
-      const ws = new WebSocket(captureSocketUrl(sessionId))
+      const ws = new WebSocket(captureSocketUrl(captureId))
+      ws.binaryType = 'blob'
       socketRef.current = ws
 
       ws.onopen = () => {
@@ -47,22 +58,18 @@ export function useCaptureSocket(sessionId: string | undefined) {
         setStatus('open')
       }
       ws.onmessage = (event: MessageEvent) => {
-        const message = parseServerMessage(event.data)
-        if (!message) return
-        if (message.type === 'frame') {
-          setLastFrame(message)
-        } else {
-          setCaptureStatus(message.status)
-          if (isFinalCaptureStatus(message.status)) finished = true
-        }
+        // Só os quadros chegam do servidor; texto é ignorado.
+        if (event.data instanceof Blob) setLastFrame(event.data)
       }
-      ws.onerror = () => setStatus('error')
-      ws.onclose = () => {
+      ws.onclose = (event: CloseEvent) => {
         if (socketRef.current === ws) socketRef.current = null
-        if (disposed || finished) {
-          setStatus('closed')
+        if (disposed) return
+        if (event.code === CAPTURE_ENDED_CLOSE_CODE) {
+          setStatus('ended')
+          onEndedRef.current?.()
           return
         }
+        // Queda (ou recusa no handshake): tenta de novo; a consulta do estado diz se acabou.
         const wait = Math.min(INITIAL_BACKOFF_MS * 2 ** attempt, MAX_BACKOFF_MS)
         attempt++
         setStatus('closed')
@@ -81,9 +88,9 @@ export function useCaptureSocket(sessionId: string | undefined) {
       socketRef.current?.close()
       socketRef.current = null
     }
-  }, [sessionId])
+  }, [captureId, enabled])
 
-  /** Envia um evento; retorna `false` se a conexão não estiver aberta. */
+  /** Envia uma ação; retorna `false` se a conexão não estiver aberta. */
   const send = useCallback((message: ClientMessage) => {
     const ws = socketRef.current
     if (!ws || ws.readyState !== WebSocket.OPEN) return false
@@ -91,5 +98,5 @@ export function useCaptureSocket(sessionId: string | undefined) {
     return true
   }, [])
 
-  return { status, captureStatus, lastFrame, send }
+  return { status, lastFrame, send }
 }

@@ -1,6 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod'
-import { useState } from 'react'
-import { useForm } from 'react-hook-form'
+import { useRef, useState } from 'react'
+import { useForm, useWatch } from 'react-hook-form'
 import { useLocation, useNavigate } from 'react-router'
 
 import { useBalance } from '@/features/credits'
@@ -10,55 +10,98 @@ import { FormTextField } from '@/shared/components/form/FormTextField'
 import { PageHeader } from '@/shared/components/page/PageHeader'
 import { Button } from '@/shared/components/ui/button'
 
-import { INSUFFICIENT_CREDITS, useCapturePrice, useCreateCapture } from '../api/capture'
+import {
+  CAPTURE_CAPACITY_EXHAUSTED,
+  INSUFFICIENT_CREDITS,
+  URL_NOT_ALLOWED,
+  useCreateCapture,
+} from '../api/capture'
 import { CaptureCostNotice } from '../components/CaptureCostNotice'
+import { CaptureTypeField } from '../components/CaptureTypeField'
+import { startCost } from '../lib/pricing'
 import {
   CAPTURE_TITLE_MAX_LENGTH,
+  CAPTURE_URL_MAX_LENGTH,
   newCaptureDefaultValues,
   newCaptureSchema,
   toCreateCaptureRequest,
   type NewCaptureFormValues,
 } from '../schemas/capture'
+import { CAPTURE_TYPES, type CaptureType } from '../types'
 
-function readPrefill(state: unknown): Partial<NewCaptureFormValues> {
+/** Dados que voltam ao formulário ("Tentar de novo", "Alterar endereço"). */
+export type NewCapturePrefill = Partial<NewCaptureFormValues>
+
+function readPrefill(state: unknown): NewCapturePrefill {
   if (typeof state !== 'object' || state === null) return {}
-  const { title, url } = state as Record<string, unknown>
+  const { title, url, type } = state as Record<string, unknown>
   return {
     ...(typeof title === 'string' && { title }),
     ...(typeof url === 'string' && { url }),
+    ...(CAPTURE_TYPES.includes(type as CaptureType) && { type: type as CaptureType }),
   }
 }
 
-/** Novo Registro (REQ 08): Figma "Criar Novo Registro", estado inicial. */
+/**
+ * `Idempotency-Key` do pedido: a mesma enquanto os dados não mudam, para que repetir o
+ * envio (queda de rede, sem vaga) devolva a mesma captura em vez de cobrar de novo.
+ */
+function useIdempotencyKey() {
+  const current = useRef<{ signature: string; key: string } | null>(null)
+  return (signature: string) => {
+    if (current.current?.signature !== signature) {
+      current.current = { signature, key: crypto.randomUUID() }
+    }
+    return current.current.key
+  }
+}
+
+/** Novo Registro (REQ 08): título, endereço e o tipo, Tela ou Vídeo, antes de começar. */
 export function NewCapturePage() {
   const navigate = useNavigate()
   const location = useLocation()
   const balanceQuery = useBalance()
-  const price = useCapturePrice()
   const create = useCreateCapture()
+  const keyFor = useIdempotencyKey()
   const [formError, setFormError] = useState<string | null>(null)
   // O backend é quem decide: um 402 vale mesmo que o saldo na tela pareça suficiente.
-  const [rejectedForBalance, setRejectedForBalance] = useState(false)
+  const [rejectedFor, setRejectedFor] = useState<CaptureType | null>(null)
 
   const form = useForm<NewCaptureFormValues>({
     resolver: zodResolver(newCaptureSchema),
-    // "Alterar endereço" (site que não abriu) volta com o título e a URL preenchidos.
     defaultValues: { ...newCaptureDefaultValues, ...readPrefill(location.state) },
   })
 
-  const cost = price.data?.creditsPerRecord
+  const type = useWatch({ control: form.control, name: 'type' })
   const balance = balanceQuery.data?.balance
-  const insufficient =
-    rejectedForBalance || (cost !== undefined && balance !== undefined && balance < cost)
+  const insufficient = rejectedFor === type || (balance !== undefined && balance < startCost(type))
 
   const onSubmit = form.handleSubmit(async (values) => {
     setFormError(null)
+    const body = toCreateCaptureRequest(values)
     try {
-      const capture = await create.mutateAsync(toCreateCaptureRequest(values))
-      await navigate(`/capturas/${capture.id}/sessao`)
+      const capture = await create.mutateAsync({
+        body,
+        idempotencyKey: keyFor(JSON.stringify(body)),
+      })
+      await navigate(`/capturas/${capture.id}/sessao`, { state: { title: body.title } })
     } catch (error) {
-      if (getProblemDetail(error)?.code === INSUFFICIENT_CREDITS) {
-        setRejectedForBalance(true)
+      const code = getProblemDetail(error)?.code
+      if (code === INSUFFICIENT_CREDITS) {
+        setRejectedFor(values.type)
+        return
+      }
+      if (code === URL_NOT_ALLOWED) {
+        form.setError('url', {
+          message:
+            'Este endereço não pode ser capturado. Use um site público, com http:// ou https://.',
+        })
+        return
+      }
+      if (code === CAPTURE_CAPACITY_EXHAUSTED) {
+        setFormError(
+          'Todas as capturas simultâneas estão em uso. Nada foi cobrado; tente de novo em instantes.',
+        )
         return
       }
       setFormError(applyProblemDetailToForm(error, form.setError))
@@ -92,18 +135,16 @@ export function NewCapturePage() {
             inputMode="url"
             autoComplete="off"
             spellCheck={false}
+            maxLength={CAPTURE_URL_MAX_LENGTH}
             placeholder="https://"
             className="font-mono"
             description="Endereço completo da página, começando com https://"
           />
         </div>
 
-        <CaptureCostNotice
-          cost={cost}
-          costLoading={price.isPending}
-          balance={balance}
-          insufficient={insufficient}
-        />
+        <CaptureTypeField control={form.control} />
+
+        <CaptureCostNotice type={type} balance={balance} insufficient={insufficient} />
 
         <section
           aria-labelledby="como-funciona"
@@ -113,15 +154,20 @@ export function NewCapturePage() {
             Como funciona
           </h2>
           <ol className="flex list-decimal flex-col gap-2 pl-5 text-sm text-muted-foreground">
-            <li>O site abre num navegador seguro do Veridt, dentro desta tela.</li>
+            <li>A página abre num navegador seguro do Veridt.</li>
+            {type === 'TELA' ? (
+              <li>
+                A imagem é tirada sozinha assim que a página abre. Não é preciso fazer mais nada.
+              </li>
+            ) : (
+              <li>
+                A gravação começa sozinha. Navegue pelo site dentro desta tela e use{' '}
+                <strong className="text-foreground">Parar gravação</strong> quando terminar.
+              </li>
+            )}
             <li>
-              Navegue até o conteúdo. Use <strong className="text-foreground">Capturar Tela</strong>{' '}
-              para registrar imagens e <strong className="text-foreground">Iniciar Gravação</strong>{' '}
-              para registrar um vídeo da navegação.
-            </li>
-            <li>
-              Ao concluir, cada arquivo recebe um hash SHA-256 e você é avisado por e-mail quando o
-              relatório estiver pronto.
+              Cada arquivo recebe um hash SHA-256 e o registro ganha um carimbo do tempo. Você é
+              avisado por e-mail quando ele estiver concluído.
             </li>
           </ol>
         </section>
@@ -132,7 +178,11 @@ export function NewCapturePage() {
             disabled={insufficient || form.formState.isSubmitting}
             aria-describedby={insufficient ? 'sem-saldo' : undefined}
           >
-            {form.formState.isSubmitting ? 'Abrindo o site…' : 'Iniciar Registro'}
+            {form.formState.isSubmitting
+              ? 'Iniciando…'
+              : type === 'TELA'
+                ? 'Capturar a tela'
+                : 'Iniciar gravação'}
           </Button>
           {insufficient && (
             <span id="sem-saldo" className="text-sm text-muted-foreground">

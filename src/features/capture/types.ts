@@ -1,83 +1,81 @@
 /**
- * Protocolo do WebSocket `/ws/capture/{sessionId}` — PROVISÓRIO,
- * a confirmar com o backend (README, pendências com o backend, item 5).
+ * Estados, tipos e protocolo do WebSocket da captura, conforme o módulo `capture` do backend
+ * (README do backend, seção "API", item "Captura").
  */
+
+/** O que a captura produz: uma imagem da página ou um vídeo da navegação, gravado em partes. */
+export const CAPTURE_TYPES = ['TELA', 'VIDEO'] as const
+
+export type CaptureType = (typeof CAPTURE_TYPES)[number]
 
 /**
- * Estado da sessão de captura:
- * - `LOADING`: o navegador remoto está abrindo o site;
- * - `READY`: o site abriu; dá para capturar telas ou começar a gravar;
- * - `RECORDING`: gravando o vídeo da navegação;
- * - `LOAD_FAILED`: o site não abriu (nenhum crédito usado);
- * - `FINISHED`: concluída; virou um registro em processamento;
- * - `FAILED`: falhou depois de aberta (nenhum crédito usado);
- * - `CANCELED`: cancelada pelo usuário (nenhum crédito usado).
+ * Estado da captura:
+ * - `INICIANDO`: créditos debitados e registro criado; o navegador ainda abre a página;
+ * - `EM_ANDAMENTO`: página aberta; gravando ou tirando a imagem;
+ * - `CONCLUIDA`: terminou normalmente; o registro foi concluído;
+ * - `INTERROMPIDA`: parou no meio; o registro ficou com as partes já salvas;
+ * - `FALHOU`: não produziu nada útil; o crédito foi estornado.
  */
-export const CAPTURE_STATUSES = [
-  'LOADING',
-  'READY',
-  'RECORDING',
-  'LOAD_FAILED',
-  'FINISHED',
-  'FAILED',
-  'CANCELED',
+export const CAPTURE_STATES = [
+  'INICIANDO',
+  'EM_ANDAMENTO',
+  'CONCLUIDA',
+  'INTERROMPIDA',
+  'FALHOU',
 ] as const
 
-export type CaptureStatus = (typeof CAPTURE_STATUSES)[number]
+export type CaptureState = (typeof CAPTURE_STATES)[number]
 
-/** Estados em que a sessão terminou e o socket não reconecta. */
-export const FINAL_CAPTURE_STATUSES: readonly CaptureStatus[] = [
-  'LOAD_FAILED',
-  'FINISHED',
-  'FAILED',
-  'CANCELED',
-]
+export const FINAL_CAPTURE_STATES: readonly CaptureState[] = ['CONCLUIDA', 'INTERROMPIDA', 'FALHOU']
 
-export const isFinalCaptureStatus = (status: CaptureStatus | null | undefined) =>
-  !!status && FINAL_CAPTURE_STATUSES.includes(status)
+export const isFinalCaptureState = (state: CaptureState | null | undefined) =>
+  !!state && FINAL_CAPTURE_STATES.includes(state)
 
-/** Mensagens do servidor para o navegador. */
-export type ServerMessage =
-  /** Quadro do navegador remoto: JPEG em base64 (sem o prefixo `data:`). */
-  | { type: 'frame'; data: string; width: number; height: number }
-  | { type: 'status'; status: CaptureStatus }
+/**
+ * Motivo do fim, que o backend preenche quando a captura termina. A lista não é fechada:
+ * um código novo cai na mensagem genérica.
+ */
+export type CaptureEndReason =
+  | 'PARADA_PELO_USUARIO'
+  | 'SALDO_ESGOTADO'
+  | 'DURACAO_MAXIMA'
+  | 'PAGINA_NAO_ABRIU'
+  | 'FALHA_DO_MOTOR'
+  | 'REINICIO_DO_SISTEMA'
+  | 'SEM_CAPACIDADE'
+  | (string & {})
 
-/** Eventos do usuário enviados ao navegador remoto. Coordenadas no viewport remoto. */
+/**
+ * Ações do usuário enviadas ao navegador remoto, em JSON. Coordenadas na área visível
+ * da página remota (1280 × 720 por padrão no backend).
+ */
 export type ClientMessage =
-  | { type: 'mouse'; action: 'down' | 'up' | 'move'; x: number; y: number; button?: number }
-  | { type: 'wheel'; deltaX: number; deltaY: number }
-  | { type: 'key'; action: 'down' | 'up'; key: string; code: string }
+  | { type: 'click'; x: number; y: number }
+  | { type: 'scroll'; deltaX: number; deltaY: number }
+  /** Texto digitado no elemento com foco. */
+  | { type: 'text'; text: string }
+  /** Tecla especial (ver {@link SPECIAL_KEYS}). */
+  | { type: 'key'; key: string }
+  /** Endereço digitado; o backend ignora endereços internos. */
   | { type: 'navigate'; url: string }
-  | { type: 'screenshot' }
-  | { type: 'finish' }
+  | { type: 'back' }
 
-export type SocketStatus = 'connecting' | 'open' | 'closed' | 'error'
+/** Teclas especiais que o backend repassa ao navegador. */
+export const SPECIAL_KEYS: ReadonlySet<string> = new Set([
+  'Enter',
+  'Tab',
+  'Backspace',
+  'Escape',
+  'ArrowUp',
+  'ArrowDown',
+  'ArrowLeft',
+  'ArrowRight',
+])
 
-export type CaptureFrame = Extract<ServerMessage, { type: 'frame' }>
+/** Código com que o servidor fecha o WebSocket quando a captura termina. */
+export const CAPTURE_ENDED_CLOSE_CODE = 4000
 
-export function parseServerMessage(raw: unknown): ServerMessage | null {
-  if (typeof raw !== 'string') return null
-  try {
-    const msg: unknown = JSON.parse(raw)
-    if (typeof msg !== 'object' || msg === null || !('type' in msg)) return null
-    const m = msg as Record<string, unknown>
-    if (
-      m.type === 'frame' &&
-      typeof m.data === 'string' &&
-      typeof m.width === 'number' &&
-      typeof m.height === 'number'
-    ) {
-      return { type: 'frame', data: m.data, width: m.width, height: m.height }
-    }
-    if (
-      m.type === 'status' &&
-      typeof m.status === 'string' &&
-      (CAPTURE_STATUSES as readonly string[]).includes(m.status)
-    ) {
-      return { type: 'status', status: m.status as CaptureStatus }
-    }
-    return null
-  } catch {
-    return null
-  }
-}
+export type SocketStatus = 'connecting' | 'open' | 'closed' | 'ended'
+
+/** Quadro do navegador remoto: um JPEG recebido como mensagem binária. */
+export type CaptureFrame = Blob

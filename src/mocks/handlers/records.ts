@@ -147,28 +147,38 @@ export function corruptMockRecord(id: string) {
   if (record) record.corrupted = true
 }
 
-/** Cria um registro a partir de uma sessão de captura concluída. */
+/**
+ * Cria o registro de uma captura que começou: fica `EM_ANDAMENTO`, sem arquivos, até a
+ * captura terminar ({@link attachMockRecordFile} e {@link endMockRecord}).
+ */
 export function addMockRecord(input: {
   organizationId: string
   title: string
   url: string
   startedAt: string
   responsible: string
-  files: NewFile[]
 }) {
   const number = Math.max(0, ...records.map((r) => r.number)) + 1
   const id = mockRecordId(number)
-  const { files, ...rest } = input
-  records.unshift({
-    ...rest,
-    id,
-    number,
-    status: 'EM_ANDAMENTO',
-    finishedAt: null,
-    files: withHashes(id, input.url, files),
-    readyAt: Date.now() + MOCK_PROCESSING_MS,
-  })
+  records.unshift({ ...input, id, number, status: 'EM_ANDAMENTO', finishedAt: null, files: [] })
   return { id, number }
+}
+
+/** Anexa um arquivo salvo pela captura ao registro dela. */
+export function attachMockRecordFile(id: string, file: NewFile) {
+  const record = records.find((r) => r.id === id)
+  if (!record) return
+  const [stored] = withHashes(id, record.url, [file])
+  record.files.push({ ...stored!, position: record.files.length + 1 })
+}
+
+/** Encerra o registro quando a captura termina (interrompido mantém as partes salvas). */
+export function endMockRecord(id: string, status: 'CONCLUIDO' | 'INTERROMPIDO') {
+  const record = records.find((r) => r.id === id)
+  if (!record || record.status !== 'EM_ANDAMENTO') return
+  record.status = status
+  record.finishedAt = new Date().toISOString()
+  delete record.readyAt
 }
 
 function recordsOf(organizationId: string) {
