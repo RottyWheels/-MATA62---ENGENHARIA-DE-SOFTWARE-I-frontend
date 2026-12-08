@@ -1,8 +1,14 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { toast } from 'sonner'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { decideMockPayment, MOCK_PACKAGES, mockPaymentId } from '@/mocks/handlers/credits'
+import {
+  decideMockPayment,
+  failMockPaymentProvider,
+  MOCK_PACKAGES,
+  mockPaymentId,
+} from '@/mocks/handlers/credits'
 import { server } from '@/mocks/server'
 import { http as api } from '@/shared/api/http'
 import { renderRoutes } from '@/test/render'
@@ -149,6 +155,24 @@ describe('PurchasePage', () => {
     await user.click(screen.getByRole('button', { name: 'Pagar com PIX' }))
     await screen.findByRole('dialog', { name: 'PIX Gerado' })
     expect(calls[2]?.key).not.toBe(calls[0]?.key)
+  })
+
+  it('PAGAMENTO_INDISPONIVEL (503): explica, sem o toast genérico, e repete com a mesma chave', async () => {
+    const error = vi.spyOn(toast, 'error')
+    const calls = spyPurchases()
+    failMockPaymentProvider()
+    const { user } = renderRoutes(routes, '/creditos/checkout/basico')
+    await screen.findByRole('button', { name: 'Selecionado: Básico' })
+    await fillBilling(user)
+
+    await user.click(screen.getByRole('button', { name: 'Pagar com PIX' }))
+    expect(await screen.findByText(/nada foi cobrado/)).toBeInTheDocument()
+    expect(error).not.toHaveBeenCalled()
+
+    await user.click(screen.getByRole('button', { name: 'Pagar com PIX' }))
+    await screen.findByRole('dialog', { name: 'PIX Gerado' })
+    expect(calls).toHaveLength(2)
+    expect(calls[1]?.key).toBe(calls[0]?.key)
   })
 
   it('Mercado Pago leva à página de status (checkoutUrl absoluta da mesma origem)', async () => {

@@ -22,7 +22,13 @@ import {
 import { formatCredits } from '@/shared/lib/format'
 import { CEP_MASK, CPF_MASK, PHONE_MASKS, UFS } from '@/shared/lib/validators'
 
-import { getPackagesQueryKey, useBalance, usePackages, usePurchase } from '../api/credits'
+import {
+  getPackagesQueryKey,
+  PAYMENT_UNAVAILABLE,
+  useBalance,
+  usePackages,
+  usePurchase,
+} from '../api/credits'
 import type { CreditPackageId, Payment, PaymentMethod, PurchaseRequest } from '../api/types'
 import { PackageCards } from '../components/PackageCards'
 import { PixDialog } from '../components/PixDialog'
@@ -107,6 +113,14 @@ export function PurchasePage() {
           }
         }
       } catch (error) {
+        // 503: o provedor não respondeu e nada foi cobrado. A chave fica guardada, então
+        // tentar de novo com os mesmos dados repete o mesmo pedido, sem duplicar.
+        if (getProblemDetail(error)?.code === PAYMENT_UNAVAILABLE) {
+          setFormError(
+            'O provedor de pagamento não respondeu e nada foi cobrado. Tente de novo em instantes: o mesmo pedido é reaproveitado, sem cobrança em dobro.',
+          )
+          return
+        }
         // 422: o pacote foi desativado ou não existe mais. Recarrega a lista de pacotes.
         if (getProblemDetail(error)?.code === 'PACOTE_INDISPONIVEL') {
           void queryClient.invalidateQueries({ queryKey: getPackagesQueryKey() })

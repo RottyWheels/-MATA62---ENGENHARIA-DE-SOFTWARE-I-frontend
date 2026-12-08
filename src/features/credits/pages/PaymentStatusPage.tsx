@@ -24,6 +24,13 @@ const METHOD_LABEL: Record<PaymentMethod, string> = {
 const methodLabel = (method: string) =>
   Object.hasOwn(METHOD_LABEL, method) ? METHOD_LABEL[method as PaymentMethod] : method
 
+/** O checkout do Mercado Pago é outro site; sem provedor, o backend aponta para esta própria página. */
+function externalCheckout(checkoutUrl: string | undefined) {
+  if (!checkoutUrl) return undefined
+  const url = new URL(checkoutUrl, window.location.origin)
+  return url.origin === window.location.origin ? undefined : url.href
+}
+
 /**
  * Status do pagamento (REQ 06–07). Destino do retorno do Mercado Pago e
  * endereço que pode ser reaberto para acompanhar um Pix.
@@ -33,6 +40,8 @@ export function PaymentStatusPage() {
   const { data: payment, isPending, isError, error } = usePayment(pagamentoId)
   const canCreate = usePermission('CRIAR_REGISTROS')
   const canBuy = usePermission('COMPRAR_CREDITOS')
+  const pendingCard = payment?.status === 'PENDENTE' && !payment.pix
+  const checkout = pendingCard ? externalCheckout(payment.checkoutUrl) : undefined
 
   return (
     <>
@@ -81,7 +90,21 @@ export function PaymentStatusPage() {
                     <dd>{formatDateTime(payment.decidedAt)}</dd>
                   </>
                 )}
+                {pendingCard && payment.expiresAt && (
+                  <>
+                    <dt className="text-muted-foreground">Pagar até</dt>
+                    <dd>{formatDateTime(payment.expiresAt)}</dd>
+                  </>
+                )}
               </dl>
+
+              {pendingCard && (
+                <p className="text-sm">
+                  Se o cartão for recusado, você pode tentar outro no mesmo pedido
+                  {payment.expiresAt ? ` até ${formatDateTime(payment.expiresAt)}` : ''}. Depois do
+                  prazo, o pedido expira sem cobrança.
+                </p>
+              )}
 
               {payment.status === 'PENDENTE' && payment.pix && (
                 <PixDetails payment={payment} pix={payment.pix} />
@@ -99,6 +122,11 @@ export function PaymentStatusPage() {
           )}
 
           <div className="flex flex-wrap gap-2">
+            {checkout && (
+              <Button asChild>
+                <a href={checkout}>Continuar pagamento</a>
+              </Button>
+            )}
             {payment?.status === 'APROVADO' && canCreate && (
               <Button asChild>
                 <Link to="/capturas/nova">Novo registro</Link>

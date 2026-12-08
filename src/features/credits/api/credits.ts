@@ -24,6 +24,9 @@ export const getPackages = (signal?: AbortSignal) =>
 export const getBalance = (signal?: AbortSignal) =>
   customInstance<Balance>({ url: CREDITS_ENDPOINTS.balance, method: 'GET', signal })
 
+/** 503: o provedor de pagamento não respondeu e nada foi cobrado; repetir com a mesma chave tenta de novo. */
+export const PAYMENT_UNAVAILABLE = 'PAGAMENTO_INDISPONIVEL'
+
 /**
  * Cria a compra. O `Idempotency-Key` (obrigatório) evita pedido duplicado se a requisição for
  * repetida: a mesma chave devolve o mesmo pedido, com 200 em vez de 201. Os dois são sucesso.
