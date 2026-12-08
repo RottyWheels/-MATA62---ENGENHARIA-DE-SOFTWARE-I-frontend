@@ -1,49 +1,36 @@
 /**
- * Contrato HTTP da captura (REQ 08 a 11). PROVISÓRIO: o módulo `capture` do
- * backend ainda não existe. O WebSocket da sessão fica em `../types.ts`.
+ * Contrato HTTP da captura (REQ 08 a 11), conforme o módulo `capture` do backend.
+ * O WebSocket da captura ao vivo fica em `../types.ts`.
  */
 
-import type { CaptureStatus } from '../types'
-
-export type CapturePrice = {
-  /** Créditos descontados por registro concluído. */
-  creditsPerRecord: number
-}
+import type { CaptureEndReason, CaptureState, CaptureType } from '../types'
 
 export type CreateCaptureRequest = {
+  type: CaptureType
+  /** Até 150 caracteres. */
   title: string
   /** Endereço completo, com `http://` ou `https://`. */
   url: string
 }
 
-export type CaptureScreenshot = {
-  name: string
-  /** ISO 8601 (UTC). */
-  capturedAt: string
-}
-
-/** Sessão de captura: o navegador remoto aberto num site, antes de virar registro. */
+/**
+ * Estado da captura. O registro (`recordId`) existe desde o início: as partes salvas
+ * aparecem nele mesmo se a captura for interrompida.
+ */
 export type Capture = {
   id: string
-  title: string
+  recordId: string
+  type: CaptureType
+  state: CaptureState
   url: string
-  status: CaptureStatus
-  /** Créditos que o registro vai custar ao ser concluído. */
-  cost: number
+  /** Partes já salvas (a imagem, na tela; os trechos de vídeo, na gravação). */
+  parts: number
+  creditsDebited: number
+  creditsRefunded: number
+  /** Motivo do fim; `null` enquanto a captura roda. */
+  reason: CaptureEndReason | null
   /** ISO 8601 (UTC). */
   startedAt: string
-  screenshots: CaptureScreenshot[]
-  /** Início da gravação em andamento (ISO 8601), ou `null`. */
-  recordingStartedAt: string | null
-  /** Vídeos gravados na sessão. */
-  recordings: number
-  /** Registro criado ao concluir (`POST /finish`). */
-  recordId: string | null
-  recordNumber: number | null
-}
-
-export type FinishCaptureResponse = {
-  /** Registro criado, que fica `EM_ANDAMENTO` até os arquivos ficarem prontos. */
-  recordId: string
-  recordNumber: number
+  /** ISO 8601 (UTC); `null` enquanto a captura roda. */
+  finishedAt: string | null
 }

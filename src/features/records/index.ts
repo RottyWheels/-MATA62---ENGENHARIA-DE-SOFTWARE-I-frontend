@@ -11,5 +11,5 @@ export type {
   RecordSummary,
 } from './api/types'
 export { RECORDS_ENDPOINTS } from './api/endpoints'
-export { getRecordQueryKey, getRecordsQueryKey } from './api/records'
+export { getRecordQueryKey, getRecordsQueryKey, useRecord } from './api/records'
 export { formatRecordNumber } from './lib/status'

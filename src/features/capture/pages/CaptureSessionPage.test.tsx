@@ -1,7 +1,14 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 
-import { failMockCapture, openMockSite, setMockAutoLoad } from '@/mocks/handlers/capture'
+import type { CaptureType } from '@/features/capture'
+import {
+  failMockCapture,
+  mockCaptureId,
+  openMockSite,
+  saveMockPart,
+  setMockAutoRun,
+} from '@/mocks/handlers/capture'
 import { http } from '@/shared/api/http'
 import { renderRoutes } from '@/test/render'
 import { loginAsDemo, sessionBalance } from '@/test/session'
@@ -12,57 +19,60 @@ import { NewCapturePage } from './NewCapturePage'
 const routes = [
   { path: '/capturas/nova', element: <NewCapturePage /> },
   { path: '/capturas/:id/sessao', element: <CaptureSessionPage /> },
+  { path: '/registros/:id?', element: <p>tela de registros</p> },
 ]
 
-async function startCapture(url = 'https://imobiliaria-exemplo.com.br/anuncio/4821') {
+async function startCapture(
+  type: CaptureType,
+  url = 'https://imobiliaria-exemplo.com.br/anuncio/4821',
+) {
+  setMockAutoRun(false)
   await loginAsDemo()
-  const { data } = await http.post<{ id: string }>('/captures', { title: 'Anúncio do imóvel', url })
-  return data.id
+  const { data } = await http.post<{ id: string; recordId: string }>(
+    '/captures',
+    { type, title: 'Anúncio do imóvel', url },
+    { headers: { 'Idempotency-Key': crypto.randomUUID() } },
+  )
+  return data
 }
 
 const announcement = () => screen.getByRole('status').textContent
 
-describe('CaptureSessionPage', () => {
-  it('mostra o site abrindo e depois o navegador pronto, com os campos bloqueados', async () => {
-    // O site só "abre" quando o teste mandar: o estado "abrindo" não depende do relógio.
-    setMockAutoLoad(false)
-    const id = await startCapture()
-    renderRoutes(routes, `/capturas/${id}/sessao`)
+describe('CaptureSessionPage: tela', () => {
+  it('aguarda a imagem e abre o registro', async () => {
+    const { id, recordId } = await startCapture('TELA')
+    const { router } = renderRoutes(routes, `/capturas/${id}/sessao`)
 
-    expect(await screen.findByText('Abrindo o site no navegador seguro…')).toBeInTheDocument()
-    expect(
-      screen.getByText('Os botões ficam disponíveis assim que o site abrir.'),
-    ).toBeInTheDocument()
-    expect(screen.getByLabelText('Título do Registro')).toHaveValue('Anúncio do imóvel')
-    expect(screen.getByLabelText('Título do Registro')).toHaveAttribute('readonly')
-    expect(screen.getByLabelText('URL do site')).toHaveValue(
-      'https://imobiliaria-exemplo.com.br/anuncio/4821',
+    expect(await screen.findByText('Abrindo a página no navegador seguro…')).toBeInTheDocument()
+    // Sem o título no estado da navegação, ele vem do registro.
+    await waitFor(() =>
+      expect(screen.getByLabelText('Título do Registro')).toHaveValue('Anúncio do imóvel'),
     )
+    expect(screen.getByLabelText('Tipo')).toHaveValue('Tela')
+
+    openMockSite(id)
+    saveMockPart(id)
+
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/registros/${recordId}`))
+    expect(router.state.historyAction).toBe('REPLACE')
+  })
+
+  it('página que não abre: explica o estorno e volta ao formulário preenchido', async () => {
+    const { id } = await startCapture('TELA', 'https://nao-abre.exemplo.com.br/produto')
+    const before = await sessionBalance()
+    const { user, router } = renderRoutes(routes, `/capturas/${id}/sessao`)
+    await screen.findByText('Abrindo a página no navegador seguro…')
 
     openMockSite(id)
 
-    await waitFor(() =>
-      expect(announcement()).toBe(
-        'O site abriu. Você já pode capturar a tela ou iniciar a gravação.',
-      ),
-    )
-    await waitFor(() =>
-      expect(screen.queryByText('Abrindo o site no navegador seguro…')).not.toBeInTheDocument(),
-    )
-    expect(screen.getByLabelText(/Navegador remoto/)).toHaveAttribute('tabindex', '0')
-    // Com o site aberto não há cobertura nenhuma por cima do quadro, nem vazia.
-    expect(document.querySelector('[data-slot="browser-overlay"]')).toBeNull()
-  })
+    expect(
+      await screen.findByRole('heading', { name: 'Não foi possível abrir a página' }),
+    ).toBeInTheDocument()
+    expect(screen.getByText(/O crédito foi estornado/)).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Ver registro' })).not.toBeInTheDocument()
+    expect(await sessionBalance()).toBe(before + 1)
 
-  it('site fora do ar: avisa que nada foi cobrado e volta ao formulário preenchido', async () => {
-    const id = await startCapture('https://nao-abre.exemplo.com.br/produto')
-    const { user, router } = renderRoutes(routes, `/capturas/${id}/sessao`)
-
-    expect(await screen.findByText('Não foi possível abrir o site')).toBeInTheDocument()
-    expect(screen.getByText(/Nenhum crédito foi consumido/)).toBeInTheDocument()
-    expect(screen.getByLabelText(/Navegador remoto/)).toHaveAttribute('tabindex', '-1')
-
-    await user.click(screen.getByRole('button', { name: 'Alterar endereço' }))
+    await user.click(screen.getByRole('button', { name: 'Tentar de novo' }))
 
     await waitFor(() => expect(router.state.location.pathname).toBe('/capturas/nova'))
     expect(await screen.findByLabelText('Título do Registro')).toHaveValue('Anúncio do imóvel')
@@ -71,31 +81,11 @@ describe('CaptureSessionPage', () => {
     )
   })
 
-  it('"Tentar novamente" abre uma sessão nova no lugar da que falhou', async () => {
-    const id = await startCapture('https://nao-abre.exemplo.com.br/produto')
-    const { user, router } = renderRoutes(routes, `/capturas/${id}/sessao`)
-
-    await user.click(await screen.findByRole('button', { name: 'Tentar novamente' }))
-
-    await waitFor(() => expect(router.state.location.pathname).toBe('/capturas/cap-2/sessao'))
-    // Substitui no histórico: voltar não leva para a sessão que falhou.
-    expect(router.state.historyAction).toBe('REPLACE')
-  })
-
-  it('sessão encerrada mostra o estado final', async () => {
-    const id = await startCapture()
-    await http.post(`/captures/${id}/cancel`)
-    renderRoutes(routes, `/capturas/${id}/sessao`)
-
-    await waitFor(() => expect(announcement()).toBe('Registro cancelado.'))
-    expect(screen.getByRole('link', { name: 'Ver a lista dos registros' })).toBeInTheDocument()
-  })
-
-  it('sessão inexistente', async () => {
+  it('captura inexistente', async () => {
     await loginAsDemo()
-    renderRoutes(routes, '/capturas/cap-99/sessao')
+    renderRoutes(routes, `/capturas/${mockCaptureId(99)}/sessao`)
 
-    expect(await screen.findByText('Sessão de captura não encontrada')).toBeInTheDocument()
+    expect(await screen.findByText('Captura não encontrada')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Novo Registro' })).toHaveAttribute(
       'href',
       '/capturas/nova',
@@ -103,140 +93,62 @@ describe('CaptureSessionPage', () => {
   })
 })
 
-describe('CaptureSessionPage: gravação e capturas de tela', () => {
-  const READY = 'O site abriu. Você já pode capturar a tela ou iniciar a gravação.'
-
-  async function openSession() {
-    const id = await startCapture()
-    const rendered = renderRoutes(routes, `/capturas/${id}/sessao`)
-    await waitFor(() => expect(announcement()).toBe(READY))
-    return { id, ...rendered }
+describe('CaptureSessionPage: vídeo', () => {
+  async function openRecording() {
+    const capture = await startCapture('VIDEO')
+    const rendered = renderRoutes(routes, `/capturas/${capture.id}/sessao`)
+    await screen.findByText('Abrindo a página no navegador seguro…')
+    expect(screen.getByRole('button', { name: 'Parar gravação' })).toBeDisabled()
+    openMockSite(capture.id)
+    await waitFor(() => expect(announcement()).toBe('Gravando a navegação.'), { timeout: 5_000 })
+    return { ...capture, ...rendered }
   }
 
-  it('"Concluir registro" pede ao menos uma captura ou gravação', async () => {
-    await openSession()
+  it('mostra a página ao vivo, as partes salvas e os créditos gastos', async () => {
+    const { id } = await openRecording()
 
-    expect(screen.getByRole('button', { name: 'Concluir registro' })).toBeDisabled()
-    expect(
-      screen.getByText('Capture ao menos uma tela ou grave um vídeo para concluir o registro.'),
-    ).toBeInTheDocument()
-  })
-
-  it('captura a tela, grava, para a gravação e conclui', async () => {
-    const { user } = await openSession()
-    const before = await sessionBalance()
-
-    await user.click(screen.getByRole('button', { name: 'Capturar Tela' }))
-    const strip = await screen.findByRole('region', { name: 'Capturas desta sessão (1)' })
-    expect(within(strip).getByText('captura-01.png')).toBeInTheDocument()
-    expect(
-      within(strip).getByRole('img', { name: 'Miniatura de captura-01.png' }),
-    ).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Concluir registro' })).toBeEnabled()
-
-    await user.click(screen.getByRole('button', { name: 'Iniciar Gravação' }))
-    await waitFor(() => expect(announcement()).toBe('Gravando a navegação.'))
+    await waitFor(() =>
+      expect(screen.queryByText('Abrindo a página no navegador seguro…')).not.toBeInTheDocument(),
+    )
+    expect(screen.getByLabelText(/Navegador remoto/)).toHaveAttribute('tabindex', '0')
     expect(screen.getByText('Gravando')).toBeInTheDocument()
-    expect(screen.getByText(/^\d{2}:\d{2}$/)).toBeInTheDocument()
-    // Dá para capturar a tela durante a gravação.
-    await user.click(screen.getByRole('button', { name: 'Capturar Tela' }))
-    expect(
-      await screen.findByRole('region', { name: 'Capturas desta sessão (2)' }),
-    ).toBeInTheDocument()
+    expect(screen.getByText('Créditos gastos:').nextSibling).toHaveTextContent('2 créditos')
+    expect(screen.getByRole('button', { name: 'Voltar à página anterior' })).toBeEnabled()
 
-    await user.click(screen.getByRole('button', { name: 'Concluir gravação' }))
-    await waitFor(() => expect(announcement()).toBe(READY))
-    expect(screen.queryByText('Gravando')).not.toBeInTheDocument()
-
-    await user.click(screen.getByRole('button', { name: 'Concluir registro' }))
-
-    const dialog = await screen.findByRole('dialog', {
-      name: 'Registro enviado para processamento',
-    })
-    expect(within(dialog).getByText('2 imagens e 1 vídeo')).toBeInTheDocument()
-    // O saldo é atualizado logo depois de concluir (a consulta `['me']` é refeita).
-    expect(await within(dialog).findByText(`1 (saldo: ${(before ?? 0) - 1})`)).toBeInTheDocument()
-    expect(await sessionBalance()).toBe((before ?? 0) - 1)
-    const { data } = await http.get<{
-      content: Array<{ id: string; number: number; title: string; status: string }>
-    }>('/records', { params: { size: 1 } })
-    const [record] = data.content
-    expect(record).toMatchObject({ title: 'Anúncio do imóvel', status: 'EM_ANDAMENTO' })
-    expect(
-      within(dialog).getByText(`#${String(record!.number).padStart(6, '0')}`),
-    ).toBeInTheDocument()
-    expect(within(dialog).getByRole('link', { name: 'Ver registro' })).toHaveAttribute(
-      'href',
-      `/registros/${record!.id}`,
-    )
-    expect(within(dialog).getByRole('link', { name: 'Novo registro' })).toHaveAttribute(
-      'href',
-      '/capturas/nova',
+    saveMockPart(id)
+    await waitFor(
+      () => expect(screen.getByText('Partes salvas:').nextSibling).toHaveTextContent('1'),
+      { timeout: 8_000 },
     )
   })
 
-  it('falha durante a sessão: avisa que nada foi cobrado e tenta de novo', async () => {
-    const { id, user, router } = await openSession()
-    const before = await sessionBalance()
-    await user.click(screen.getByRole('button', { name: 'Iniciar Gravação' }))
-    await waitFor(() => expect(announcement()).toBe('Gravando a navegação.'))
+  it('"Parar gravação" conclui e mostra o resumo com o link do registro', async () => {
+    const { id, recordId, user } = await openRecording()
+    saveMockPart(id)
+
+    await user.click(screen.getByRole('button', { name: 'Parar gravação' }))
+
+    expect(
+      await screen.findByRole('heading', { name: 'Gravação concluída' }, { timeout: 5_000 }),
+    ).toBeInTheDocument()
+    expect(screen.getByText(/Você parou a gravação/)).toBeInTheDocument()
+    expect(screen.getByText('Partes salvas').nextSibling).toHaveTextContent('2')
+    expect(screen.getByRole('link', { name: 'Ver registro' })).toHaveAttribute(
+      'href',
+      `/registros/${recordId}`,
+    )
+  })
+
+  it('queda no meio: avisa que as partes salvas ficaram no registro', async () => {
+    const { id } = await openRecording()
+    saveMockPart(id)
 
     failMockCapture(id)
 
-    const dialog = await screen.findByRole('alertdialog', { name: 'A captura falhou' })
-    expect(within(dialog).getByText('Nenhum crédito foi cobrado.')).toBeInTheDocument()
-    expect(within(dialog).getByRole('link', { name: 'Voltar para a lista' })).toHaveAttribute(
-      'href',
-      '/registros',
-    )
-    expect(await sessionBalance()).toBe(before)
-
-    await user.click(within(dialog).getByRole('button', { name: 'Tentar novamente' }))
-
-    await waitFor(() => expect(router.state.location.pathname).toBe('/capturas/cap-2/sessao'))
-    expect(router.state.historyAction).toBe('REPLACE')
-    // A sessão nova começa do zero: nada herdado da que falhou.
-    await waitFor(() => expect(announcement()).toBe(READY))
-    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Iniciar Gravação' })).toBeEnabled()
-  })
-
-  it('fechar o diálogo deixa o aviso por cima do navegador', async () => {
-    const { id, user } = await openSession()
-    failMockCapture(id)
-    await screen.findByRole('alertdialog', { name: 'A captura falhou' })
-
-    await user.keyboard('{Escape}')
-
-    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
-    expect(screen.getByRole('link', { name: 'Ver a lista dos registros' })).toBeInTheDocument()
-  })
-
-  it('cancelar pede confirmação e não cobra nada', async () => {
-    const { user, router } = await openSession()
-    const before = await sessionBalance()
-    await user.click(screen.getByRole('button', { name: 'Capturar Tela' }))
-    await screen.findByRole('region', { name: 'Capturas desta sessão (1)' })
-
-    await user.click(screen.getByRole('button', { name: 'Cancelar registro' }))
-    const dialog = await screen.findByRole('alertdialog', { name: 'Cancelar este registro?' })
-    expect(within(dialog).getByText(/Nenhum crédito será cobrado/)).toBeInTheDocument()
-
-    // Desistir mantém a sessão como estava.
-    await user.click(within(dialog).getByRole('button', { name: 'Continuar registrando' }))
-    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
-    expect(announcement()).toBe(READY)
-
-    await user.click(screen.getByRole('button', { name: 'Cancelar registro' }))
-    await user.click(
-      within(await screen.findByRole('alertdialog')).getByRole('button', {
-        name: 'Cancelar registro',
-      }),
-    )
-
-    // Cancelado: volta ao formulário, no lugar da sessão (o voltar não reabre a sessão).
-    await waitFor(() => expect(router.state.location.pathname).toBe('/capturas/nova'))
-    expect(router.state.historyAction).toBe('REPLACE')
-    expect(await sessionBalance()).toBe(before)
+    expect(
+      await screen.findByRole('heading', { name: 'O navegador seguro falhou' }, { timeout: 5_000 }),
+    ).toBeInTheDocument()
+    expect(screen.getByText(/As partes já salvas continuam no registro/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Ver registro' })).toBeInTheDocument()
   })
 })

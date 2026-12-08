@@ -75,26 +75,25 @@ Com o `pnpm dev` na porta 5173, defina no `.env` do backend `PAYMENT_FAKE_RETURN
 
 ## Captura (REQ 08 a 11)
 
-- **Novo Registro** (`/capturas/nova`): título e URL do site (com `http://` ou `https://`), o custo do registro e o saldo. Sem saldo, um aviso leva para "Comprar créditos" e o botão "Iniciar Registro" fica desativado; quando o backend não informa o saldo, a resposta 402 `SALDO_INSUFICIENTE` mostra o mesmo aviso. Ao iniciar, o app abre `/capturas/{id}/sessao`.
-- **Sessão ao vivo** (`/capturas/{id}/sessao`): a mesma tela do Figma, com o título e a URL bloqueados e o navegador remoto (`RemoteBrowserView`) ligado ao WebSocket. Enquanto o site abre, uma cobertura avisa e os botões ficam desativados; se o site não abrir, o aviso diz que nada foi cobrado e oferece "Tentar novamente" (nova sessão, no lugar da que falhou) ou "Alterar endereço" (volta ao formulário preenchido). Com o site aberto, o canvas repassa mouse, rolagem e teclado. Se a conexão cair, o app avisa e reconecta sozinho. O endereço retoma a sessão ao recarregar a página (com o backend real; nos mocks, recarregar apaga a sessão).
-- **Gravação e capturas** (Figma "Criar Novo Registro" e o canvas): "Capturar Tela" avisa e acrescenta a captura à faixa "Capturas desta sessão", com uma miniatura do quadro na tela. "Iniciar Gravação" vira "Concluir gravação", com o selo "Gravando", o cronômetro e uma moldura azul no navegador; dá para capturar a tela durante a gravação. "Concluir registro" fica disponível com ao menos uma captura ou gravação (se estiver gravando, conclui a gravação junto) e desconta o crédito. "Cancelar registro" pede confirmação, não cobra nada e volta ao formulário.
-- **Conclusão e falha** (canvas "enviado para processamento" e "falhou"): ao concluir, um diálogo mostra o número do registro, os arquivos, o crédito usado e o saldo, com "Ver registro" (abre o painel de detalhes, que se atualiza sozinho até o registro concluir) e "Novo registro". Se a sessão falhar, um diálogo avisa que nada foi cobrado e oferece "Tentar novamente" (sessão nova no lugar da que falhou) ou "Voltar para a lista". Fechar o diálogo deixa o aviso por cima do navegador.
+O usuário escolhe **Tela** ou **Vídeo** antes de começar; não há sessão com várias capturas. O contrato é o do módulo `capture` do backend (README do backend, seção "API").
 
-### Contrato provisório de captura
+- **Novo Registro** (`/capturas/nova`): título, URL (com `http://` ou `https://`) e o tipo, com o custo de cada um e o saldo da organização ativa. Tela custa 1 crédito; vídeo custa 2 créditos no início de cada bloco de 5 minutos, inclusive o primeiro (os valores ficam em `features/capture/lib/pricing.ts`, porque o backend não expõe uma rota de preço). O pedido leva o cabeçalho `Idempotency-Key`, o mesmo enquanto os dados não mudam: repetir o envio (queda de rede, sem vaga) devolve a mesma captura sem cobrar de novo. Erros tratados: 402 `SALDO_INSUFICIENTE` (aviso com "Comprar créditos", só para o tipo recusado), 422 `URL_NAO_PERMITIDA` (no campo da URL) e 503 `CAPACIDADE_DE_CAPTURA_ESGOTADA` (aviso no formulário, sem o toast genérico de erro no servidor).
+- **Tela** (`/capturas/{id}/sessao`): a imagem é tirada sozinha quando a página abre. A tela consulta o estado até o fim e, concluída, abre o registro (`/registros/{recordId}`) no lugar da captura.
+- **Vídeo** (`/capturas/{id}/sessao`): a gravação começa sozinha. O navegador remoto (`RemoteBrowserView`) mostra os quadros JPEG que chegam pelo WebSocket e repassa clique, rolagem, texto, teclas especiais, endereço digitado e voltar. A barra mostra "Parar gravação", o cronômetro, as partes salvas e os créditos gastos. Se a conexão cair, o app avisa e reconecta; a gravação continua no servidor. O endereço retoma a captura ao recarregar a página (com o backend real; nos mocks, recarregar apaga a sessão).
+- **Fim**: um resumo com o motivo (parada pelo usuário, saldo esgotado, duração máxima de 1 h, página que não abriu, falha do navegador, reinício do sistema), as partes salvas, os créditos gastos e estornados, "Ver registro" (quando há partes) e "Tentar de novo" (volta ao formulário preenchido, quando nada foi salvo).
 
-| Método | Caminho                                        | Corpo            | Resposta                                       |
-| ------ | ---------------------------------------------- | ---------------- | ---------------------------------------------- |
-| `GET`  | `/api/captures/price`                          | —                | 200 `{ creditsPerRecord }`                     |
-| `POST` | `/api/captures`                                | `{ title, url }` | 201 `Capture` / 400 / 402 `SALDO_INSUFICIENTE` |
-| `GET`  | `/api/captures/{id}`                           | —                | 200 `Capture` / 404                            |
-| `POST` | `/api/captures/{id}/screenshots`               | —                | 201 `{ name, capturedAt }` / 409               |
-| `POST` | `/api/captures/{id}/recording/start` e `/stop` | —                | 200 `Capture` / 409                            |
-| `POST` | `/api/captures/{id}/finish`                    | —                | 200 `{ recordId }` / 409 / 402                 |
-| `POST` | `/api/captures/{id}/cancel`                    | —                | 204 / 409                                      |
+### Contrato de captura
 
-O WebSocket `/ws/capture/{id}` manda `{ type: 'status', status }` e `{ type: 'frame', data, width, height }` (JPEG em base64). Status da sessão: `LOADING` (abrindo o site), `READY`, `RECORDING`, `LOAD_FAILED`, `FINISHED`, `FAILED` e `CANCELED`; os quatro últimos encerram a sessão e o socket não reconecta. O crédito só é descontado em `/finish`, que cria o registro em `PROCESSANDO`; falha, site fora do ar ou cancelamento não cobram nada.
+| Método | Caminho                   | Corpo                  | Resposta                                                                                          |
+| ------ | ------------------------- | ---------------------- | ------------------------------------------------------------------------------------------------- |
+| `POST` | `/api/captures`           | `{ type, title, url }` | 202 `Capture` (200 com a chave repetida) / 400 / 402 / 422 `URL_NAO_PERMITIDA` / 503              |
+| `GET`  | `/api/captures/{id}`      | —                      | 200 `Capture` / 404 `CAPTURA_NAO_ENCONTRADA`                                                      |
+| `POST` | `/api/captures/{id}/stop` | —                      | 202 `Capture` (a gravação fecha a parte em andamento e conclui logo depois)                       |
+| `WS`   | `/api/captures/{id}/live` | —                      | Quadros JPEG binários; o cliente manda JSON `click`, `scroll`, `text`, `key`, `navigate` e `back` |
 
-Nos mocks, o site "abre" em 0,8 s e os quadros são desenhados com `OffscreenCanvas` (no jsdom, um JPEG de 1×1); cliques, rolagem e teclado geram um quadro novo, no máximo a cada 250 ms (movimento do mouse não gera). Uma URL com `nao-abre` simula um site fora do ar; com `falha-gravacao`, a sessão falha 3 s depois de começar a gravar.
+`Capture` traz `id`, `recordId` (o registro existe desde o início), `type`, `state`, `url`, `parts`, `creditsDebited`, `creditsRefunded`, `reason`, `startedAt` e `finishedAt`. Estados: `INICIANDO`, `EM_ANDAMENTO`, `CONCLUIDA`, `INTERROMPIDA` (as partes salvas ficam no registro) e `FALHOU` (crédito estornado). Ao terminar, o servidor fecha o WebSocket com o código 4000 `CAPTURA_ENCERRADA` e a tela consulta o estado final pela rota REST. As escritas levam `X-Organizacao-Id`, como as demais.
+
+Nos mocks, a página "abre" em 0,8 s, cada parte de vídeo dura 2 s e um bloco tem 5 partes; os quadros são desenhados com `OffscreenCanvas` (no jsdom, um JPEG de 1×1) e uma ação do usuário gera um quadro novo, no máximo a cada 250 ms. Endereços de demonstração: `nao-abre` (a página não abre), `falha-gravacao` (o navegador cai 3 s depois de abrir), `sem-vaga` (503) e `localhost`, `10.` ou `192.168.` (422).
 
 ## Registros (REQ 12 a 15)
 
@@ -147,7 +146,7 @@ Resumo (detalhes em [Integração com o backend](#integração-com-o-backend)):
 pnpm dev
 ```
 
-O Vite (porta 5173) faz proxy de `/api`, `/ws` (WebSocket) e `/v3/api-docs` para `VITE_BACKEND_URL`. Frontend e API ficam **na mesma origem** por causa do cookie de sessão e do CSRF, por isso **não há CORS**.
+O Vite (porta 5173) faz proxy de `/api` (inclusive o WebSocket da captura) e `/v3/api-docs` para `VITE_BACKEND_URL`. Frontend e API ficam **na mesma origem** por causa do cookie de sessão e do CSRF, por isso **não há CORS**.
 
 ### Sem o backend (mocks)
 
@@ -295,7 +294,7 @@ docker build -f docker/Dockerfile -t veridt-frontend .
 `docker/Dockerfile` multi-stage: build com Node + pnpm e execução com `nginx:alpine`. O `docker/Dockerfile.dockerignore` tira `node_modules`, `.env` e afins do contexto (o Docker o lê por estar ao lado do `Dockerfile`). O `docker/nginx.conf`:
 
 - serve o `dist/` com fallback de SPA (`try_files $uri /index.html`);
-- faz proxy de `/api/` e `/ws/` (com `Upgrade`/`Connection`) para `http://backend:8080`, repassando `Host`, `X-Forwarded-For` e `X-Forwarded-Proto`;
+- faz proxy de `/api/` (e do WebSocket `/api/captures/{id}/live`, com `Upgrade`/`Connection` e 1 h de timeout) para `http://backend:8080`, repassando `Host`, `X-Forwarded-For` e `X-Forwarded-Proto`;
 - aplica cache longo em `/assets/` e `no-cache` no `index.html`;
 - envia `X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options: DENY` e uma CSP que permite o SDK do Mercado Pago;
 - expõe `GET /healthz` para o healthcheck.
@@ -436,7 +435,7 @@ Já resolvidas no `desenv`: prefixo `/api`, CSRF para SPA (`csrf.spa()` + `GET /
 2. Adicionar `springdoc-openapi` (linha 3.x, compatível com Spring Boot 4) e expor `/v3/api-docs`, para gerar o cliente com o orval.
 3. `RESET_URL` apontando para o frontend: o padrão do `compose.yaml` e do `application.properties` é `http://localhost:8080/redefinir-senha`, mas a tela fica no frontend (`http://localhost:5173/redefinir-senha` em dev; em produção, o endereço do nginx).
 4. O cookie `SESSION` com `HttpOnly`, `SameSite=Lax` e `Secure` em produção.
-5. Endpoint WebSocket `/ws/capture/{sessionId}` autenticado pela sessão.
+5. ~~Endpoint WebSocket da captura~~: resolvido em `/api/captures/{id}/live`.
 6. `server.forward-headers-strategy=native` (ou `framework`) no `application.properties`, para o Spring respeitar o `X-Forwarded-Proto`/`X-Forwarded-For` enviados pelo nginx. Sem isso, o cookie `Secure`, os redirects e o IP registrado na trilha de auditoria saem errados atrás do proxy.
 7. **Créditos:** integrar a branch `feature/credits` ao `desenv`; provedor real (Pix e Checkout Pro do Mercado Pago, com `back_urls` apontando para `/creditos/pagamento/{id}`); webhook do Mercado Pago com assinatura verificada e fora do CSRF; expiração do Pix (hoje nenhum pedido vira `EXPIRADO`).
 

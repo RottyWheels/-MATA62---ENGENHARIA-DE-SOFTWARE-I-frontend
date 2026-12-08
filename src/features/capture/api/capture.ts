@@ -6,128 +6,102 @@ import { getRecordsQueryKey } from '@/features/records'
 import { customInstance, type ErrorType } from '@/shared/api/http'
 import type { ProblemDetail } from '@/shared/api/problem-detail'
 
+import { isFinalCaptureState } from '../types'
 import { CAPTURE_ENDPOINTS } from './endpoints'
-import type {
-  Capture,
-  CapturePrice,
-  CaptureScreenshot,
-  CreateCaptureRequest,
-  FinishCaptureResponse,
-} from './types'
+import type { Capture, CreateCaptureRequest } from './types'
 
 // Escrito à mão no formato do orval (funções + query keys + hooks).
 
 export type CaptureError = ErrorType<ProblemDetail>
 
-/** Código do 402 quando o saldo não cobre o registro. */
+/** 402: o saldo não cobre a captura; nada foi criado. */
 export const INSUFFICIENT_CREDITS = 'SALDO_INSUFICIENTE'
+/** 422: endereço interno ou que não é http/https. */
+export const URL_NOT_ALLOWED = 'URL_NAO_PERMITIDA'
+/** 503: todas as capturas simultâneas estão em uso; nada foi cobrado. */
+export const CAPTURE_CAPACITY_EXHAUSTED = 'CAPACIDADE_DE_CAPTURA_ESGOTADA'
 
-export const getCapturePrice = (signal?: AbortSignal) =>
-  customInstance<CapturePrice>({ url: CAPTURE_ENDPOINTS.price, method: 'GET', signal })
-
-export const postCapture = (body: CreateCaptureRequest) =>
-  customInstance<Capture>({ url: CAPTURE_ENDPOINTS.create, method: 'POST', data: body })
+export const postCapture = (body: CreateCaptureRequest, idempotencyKey: string) =>
+  customInstance<Capture>({
+    url: CAPTURE_ENDPOINTS.create,
+    method: 'POST',
+    data: body,
+    headers: { 'Idempotency-Key': idempotencyKey },
+  })
 
 export const getCapture = (id: string, signal?: AbortSignal) =>
   customInstance<Capture>({ url: CAPTURE_ENDPOINTS.detail(id), method: 'GET', signal })
 
-export const postScreenshot = (id: string) =>
-  customInstance<CaptureScreenshot>({ url: CAPTURE_ENDPOINTS.screenshots(id), method: 'POST' })
+export const postStopCapture = (id: string) =>
+  customInstance<Capture>({ url: CAPTURE_ENDPOINTS.stop(id), method: 'POST' })
 
-export const postRecordingStart = (id: string) =>
-  customInstance<Capture>({ url: CAPTURE_ENDPOINTS.recordingStart(id), method: 'POST' })
-
-export const postRecordingStop = (id: string) =>
-  customInstance<Capture>({ url: CAPTURE_ENDPOINTS.recordingStop(id), method: 'POST' })
-
-export const postFinish = (id: string) =>
-  customInstance<FinishCaptureResponse>({ url: CAPTURE_ENDPOINTS.finish(id), method: 'POST' })
-
-export const postCancel = (id: string) =>
-  customInstance<void>({ url: CAPTURE_ENDPOINTS.cancel(id), method: 'POST' })
-
-export const getCapturePriceQueryKey = () => ['captures', 'price'] as const
 export const getCaptureQueryKey = (id: string) => ['captures', 'detail', id] as const
 
-export function useCapturePrice() {
-  return useQuery<CapturePrice, CaptureError>({
-    queryKey: getCapturePriceQueryKey(),
-    queryFn: ({ signal }) => getCapturePrice(signal),
-    staleTime: 10 * 60_000,
-  })
-}
+/** Consulta enquanto a página abre (a tela termina em segundos). */
+export const CAPTURE_STARTING_POLL_MS = 1_500
+/** Consulta durante a gravação: partes salvas e créditos gastos. */
+export const CAPTURE_RUNNING_POLL_MS = 5_000
 
+/**
+ * Estado da captura. Consulta de novo enquanto ela roda: o fim também chega pelo
+ * WebSocket (código 4000), mas a captura de tela não usa o WebSocket.
+ */
 export function useCapture(id: string | undefined) {
   return useQuery<Capture, CaptureError>({
     queryKey: getCaptureQueryKey(id ?? ''),
     queryFn: ({ signal }) => getCapture(id ?? '', signal),
     enabled: !!id,
+    refetchInterval: (query) => {
+      const state = query.state.data?.state
+      if (!state || isFinalCaptureState(state)) return false
+      return state === 'INICIANDO' ? CAPTURE_STARTING_POLL_MS : CAPTURE_RUNNING_POLL_MS
+    },
   })
 }
 
+type CreateVariables = { body: CreateCaptureRequest; idempotencyKey: string }
+
+/** Inicia a captura. Os créditos saem no início: o saldo muda na hora. */
 export function useCreateCapture() {
   const queryClient = useQueryClient()
-  return useMutation<Capture, CaptureError, CreateCaptureRequest>({
-    mutationFn: postCapture,
-    onSuccess: (capture) => queryClient.setQueryData(getCaptureQueryKey(capture.id), capture),
-  })
-}
-
-/**
- * Concluir vira registro (saldo e lista mudam); cancelar não gasta crédito,
- * mas a sessão deixa de existir. Os dois atualizam o que depende disso.
- */
-export function useFinishCapture() {
-  const queryClient = useQueryClient()
-  return useMutation<FinishCaptureResponse, CaptureError, string>({
-    mutationFn: postFinish,
-    onSuccess: async (_, id) => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: getCaptureQueryKey(id) }),
-        queryClient.invalidateQueries({ queryKey: getBalanceQueryKey() }),
-        queryClient.invalidateQueries({ queryKey: getRecordsQueryKey().slice(0, 2) }),
-      ])
+  return useMutation<Capture, CaptureError, CreateVariables>({
+    mutationFn: ({ body, idempotencyKey }) => postCapture(body, idempotencyKey),
+    onSuccess: async (capture) => {
+      queryClient.setQueryData(getCaptureQueryKey(capture.id), capture)
+      await queryClient.invalidateQueries({ queryKey: getBalanceQueryKey() })
     },
   })
 }
 
-export function useCancelCapture() {
+/** "Parar gravação": o backend fecha a parte em andamento e conclui a captura. */
+export function useStopCapture(id: string) {
   const queryClient = useQueryClient()
-  return useMutation<void, CaptureError, string>({
-    mutationFn: postCancel,
-    onSuccess: (_, id) => queryClient.invalidateQueries({ queryKey: getCaptureQueryKey(id) }),
-  })
-}
-
-/** Atualiza a sessão no cache sem nova consulta (respostas e mensagens do socket). */
-export function useUpdateCaptureCache(id: string | undefined) {
-  const queryClient = useQueryClient()
-  return useCallback(
-    (update: (capture: Capture) => Capture) => {
-      if (!id) return
-      queryClient.setQueryData<Capture>(getCaptureQueryKey(id), (current) =>
-        current ? update(current) : current,
-      )
-    },
-    [id, queryClient],
-  )
-}
-
-/** "Capturar Tela": a captura entra na lista da sessão assim que o backend confirma. */
-export function useCaptureScreenshot(id: string) {
-  const update = useUpdateCaptureCache(id)
-  return useMutation<CaptureScreenshot, CaptureError, void>({
-    mutationFn: () => postScreenshot(id),
-    onSuccess: (screenshot) =>
-      update((capture) => ({ ...capture, screenshots: [...capture.screenshots, screenshot] })),
-  })
-}
-
-/** "Iniciar Gravação" e "Concluir gravação". */
-export function useCaptureRecording(id: string) {
-  const queryClient = useQueryClient()
-  return useMutation<Capture, CaptureError, 'start' | 'stop'>({
-    mutationFn: (action) => (action === 'start' ? postRecordingStart(id) : postRecordingStop(id)),
+  return useMutation<Capture, CaptureError, void>({
+    mutationFn: () => postStopCapture(id),
     onSuccess: (capture) => queryClient.setQueryData(getCaptureQueryKey(id), capture),
   })
+}
+
+/** Ao terminar: estado final, saldo (estornos) e registros mudam. */
+export function useRefreshEndedCapture(id: string) {
+  const queryClient = useQueryClient()
+  return () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: getCaptureQueryKey(id) }),
+      queryClient.invalidateQueries({ queryKey: getBalanceQueryKey() }),
+      queryClient.invalidateQueries({ queryKey: getRecordsQueryKey().slice(0, 2) }),
+    ])
+}
+
+/** Depois do fim visto pela consulta: saldo (estornos, blocos cobrados) e registros. */
+export function useRefreshAfterCapture() {
+  const queryClient = useQueryClient()
+  return useCallback(
+    () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: getBalanceQueryKey() }),
+        queryClient.invalidateQueries({ queryKey: getRecordsQueryKey().slice(0, 2) }),
+      ]),
+    [queryClient],
+  )
 }

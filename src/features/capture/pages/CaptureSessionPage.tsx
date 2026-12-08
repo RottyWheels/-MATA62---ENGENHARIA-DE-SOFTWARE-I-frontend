@@ -1,10 +1,10 @@
 import { isAxiosError } from 'axios'
-import { CircleAlertIcon, LoaderCircleIcon, WifiOffIcon } from 'lucide-react'
-import { useEffect, useState, type ReactNode } from 'react'
-import { Link, useNavigate, useParams } from 'react-router'
+import { CircleAlertIcon, LoaderCircleIcon, SquareIcon, WifiOffIcon } from 'lucide-react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
 
-import { useBalance } from '@/features/credits'
+import { useRecord } from '@/features/records'
 import { getErrorMessage } from '@/shared/api/problem-detail'
 import { PageHeader } from '@/shared/components/page/PageHeader'
 import { Alert, AlertDescription, AlertTitle } from '@/shared/components/ui/alert'
@@ -12,52 +12,66 @@ import { Button } from '@/shared/components/ui/button'
 import { Input } from '@/shared/components/ui/input'
 import { Label } from '@/shared/components/ui/label'
 import { Skeleton } from '@/shared/components/ui/skeleton'
+import { formatNumber } from '@/shared/lib/format'
 
 import {
-  useCancelCapture,
   useCapture,
-  useCaptureRecording,
-  useCaptureScreenshot,
-  useFinishCapture,
-  useUpdateCaptureCache,
+  useRefreshAfterCapture,
+  useRefreshEndedCapture,
+  useStopCapture,
 } from '../api/capture'
 import type { Capture } from '../api/types'
-import { CancelCaptureDialog } from '../components/CancelCaptureDialog'
-import { CaptureFailedDialog } from '../components/CaptureFailedDialog'
-import { CaptureFinishedDialog } from '../components/CaptureFinishedDialog'
-import { CaptureToolbar } from '../components/CaptureToolbar'
+import { CaptureEndedPanel } from '../components/CaptureEndedPanel'
+import { RecordingBadge } from '../components/RecordingBadge'
 import { RemoteBrowserView } from '../components/RemoteBrowserView'
-import { ScreenshotStrip } from '../components/ScreenshotStrip'
-import { formatClock } from '../lib/time'
 import { useCaptureSocket } from '../hooks/useCaptureSocket'
-import { useRetryCapture } from '../hooks/useRetryCapture'
-import { isFinalCaptureStatus, type CaptureStatus } from '../types'
+import { CAPTURE_PRICING, formatCredits } from '../lib/pricing'
+import { describeEnding } from '../lib/reasons'
+import { isFinalCaptureState } from '../types'
 
-/** Texto lido por leitores de tela quando o estado da sessão muda. */
-const STATUS_ANNOUNCEMENT: Record<CaptureStatus, string> = {
-  LOADING: 'Abrindo o site no navegador seguro.',
-  READY: 'O site abriu. Você já pode capturar a tela ou iniciar a gravação.',
-  RECORDING: 'Gravando a navegação.',
-  LOAD_FAILED: 'Não foi possível abrir o site.',
-  FINISHED: 'Registro enviado para processamento.',
-  FAILED: 'A captura falhou.',
-  CANCELED: 'Registro cancelado.',
+function readTitle(state: unknown) {
+  if (typeof state !== 'object' || state === null || !('title' in state)) return undefined
+  return typeof state.title === 'string' ? state.title : undefined
 }
 
 /**
- * Sessão de captura (REQ 09–11): Figma "Criar Novo Registro" com o navegador.
- * O endereço `/capturas/:id/sessao` permite retomar a sessão ao recarregar.
+ * Captura em andamento (REQ 09–11). O endereço `/capturas/:id/sessao` permite voltar à
+ * captura ao recarregar a página.
  */
 export function CaptureSessionPage() {
   const { id } = useParams()
-  // "Tentar novamente" troca só o id na mesma rota: a chave remonta a sessão inteira
-  // (WebSocket, quadro, diálogos, miniaturas), sem herdar nada da sessão anterior.
+  // Outra captura na mesma rota remonta tudo (WebSocket, quadro, estado local).
   return <CaptureSession key={id} id={id} />
 }
 
 function CaptureSession({ id }: { id: string | undefined }) {
   const capture = useCapture(id)
-  const socket = useCaptureSocket(id)
+  const location = useLocation()
+  // O título não vem no estado da captura: vem do formulário ou, ao recarregar, do registro.
+  const formTitle = readTitle(location.state)
+  const record = useRecord(formTitle ? undefined : capture.data?.recordId, { poll: false })
+  const title = formTitle ?? record.data?.title
+  const navigate = useNavigate()
+  const refreshAfterEnd = useRefreshAfterCapture()
+  const sawRunning = useRef(false)
+  const handledEnd = useRef(false)
+  const state = capture.data?.state
+
+  // Fim acompanhado nesta página: atualiza saldo e registros e, na tela, abre o registro.
+  useEffect(() => {
+    if (!state || !capture.data) return
+    if (!isFinalCaptureState(state)) {
+      sawRunning.current = true
+      return
+    }
+    if (!sawRunning.current || handledEnd.current) return
+    handledEnd.current = true
+    void refreshAfterEnd()
+    if (state === 'CONCLUIDA' && capture.data.type === 'TELA') {
+      toast.success('Tela capturada', { description: 'A imagem foi salva no registro.' })
+      void navigate(`/registros/${capture.data.recordId}`, { replace: true })
+    }
+  }, [state, capture.data, navigate, refreshAfterEnd])
 
   if (capture.isPending) {
     return (
@@ -75,11 +89,11 @@ function CaptureSession({ id }: { id: string | undefined }) {
         <Alert variant="destructive" className="max-w-2xl">
           <CircleAlertIcon />
           <AlertTitle>
-            {notFound ? 'Sessão de captura não encontrada' : 'Não foi possível abrir a sessão'}
+            {notFound ? 'Captura não encontrada' : 'Não foi possível abrir a captura'}
           </AlertTitle>
           <AlertDescription className="flex flex-col items-start gap-3">
             {notFound
-              ? 'Ela pode ter sido encerrada. Comece um novo registro.'
+              ? 'Só quem iniciou a captura pode acompanhá-la, na organização em que ela começou.'
               : 'Verifique sua conexão e tente de novo.'}
             <Button asChild variant="outline" size="sm">
               <Link to="/capturas/nova">Novo Registro</Link>
@@ -90,100 +104,109 @@ function CaptureSession({ id }: { id: string | undefined }) {
     )
   }
 
-  return <LiveSession capture={capture.data} socket={socket} />
-}
-
-type Socket = ReturnType<typeof useCaptureSocket>
-
-/** A sessão carregada: navegador, ações e capturas. */
-function LiveSession({ capture, socket }: { capture: Capture; socket: Socket }) {
-  const updateCache = useUpdateCaptureCache(capture.id)
-  const screenshot = useCaptureScreenshot(capture.id)
-  const recording = useCaptureRecording(capture.id)
-  const finish = useFinishCapture()
-  const cancel = useCancelCapture()
-  const [confirmCancel, setConfirmCancel] = useState(false)
-  const navigate = useNavigate()
-  const balance = useBalance()
-  const { retry, pending: retrying } = useRetryCapture(capture)
-  // Fechar o diálogo de conclusão ou de falha deixa o aviso por cima do navegador.
-  const [dismissed, setDismissed] = useState<CaptureStatus | null>(null)
-  // Miniaturas do quadro na tela quando cada captura foi feita (só nesta aba).
-  const [thumbnails, setThumbnails] = useState<Record<string, string>>({})
-
-  // Uma fonte só para o estado: o que chega pelo WebSocket vai para o cache da sessão,
-  // junto com as respostas das ações.
-  useEffect(() => {
-    const status = socket.captureStatus
-    if (status)
-      updateCache((current) => (current.status === status ? current : { ...current, status }))
-  }, [socket.captureStatus, updateCache])
-
-  const status = capture.status
-  const live = status === 'READY' || status === 'RECORDING'
-  // Caiu a conexão no meio da sessão: o hook tenta reconectar sozinho.
-  const reconnecting = live && socket.status !== 'open'
-
-  const busy = recording.isPending
-    ? recording.variables
-    : screenshot.isPending
-      ? 'screenshot'
-      : finish.isPending
-        ? 'finish'
-        : null
-
-  const fail = (title: string) => (error: unknown) =>
-    toast.error(title, { description: getErrorMessage(error) })
-
-  const takeScreenshot = () => {
-    const frame = socket.lastFrame
-    screenshot.mutate(undefined, {
-      onSuccess: (shot) => {
-        if (frame) {
-          setThumbnails((all) => ({ ...all, [shot.name]: `data:image/jpeg;base64,${frame.data}` }))
-        }
-        toast.success('Tela capturada', {
-          description: `${shot.name} salva às ${formatClock(shot.capturedAt)}. O hash é gerado ao concluir o registro.`,
-        })
-      },
-      onError: fail('Não foi possível capturar a tela'),
-    })
-  }
-
+  const data = capture.data
   return (
     <SessionLayout>
       <p role="status" className="sr-only">
-        {STATUS_ANNOUNCEMENT[status]}
+        {announce(data)}
       </p>
+      <LockedFields capture={data} title={title} />
+      {isFinalCaptureState(data.state) ? (
+        <CaptureEndedPanel capture={data} title={title} />
+      ) : data.type === 'TELA' ? (
+        <ScreenshotInProgress capture={data} />
+      ) : (
+        <LiveRecording capture={data} />
+      )}
+    </SessionLayout>
+  )
+}
 
-      <LockedFields capture={capture} />
+/** Texto lido por leitores de tela quando o estado muda. */
+function announce(capture: Capture) {
+  if (isFinalCaptureState(capture.state)) return describeEnding(capture).title
+  if (capture.state === 'INICIANDO') return 'Abrindo a página no navegador seguro.'
+  return capture.type === 'TELA' ? 'Tirando a imagem da página.' : 'Gravando a navegação.'
+}
 
-      <CaptureToolbar
-        capture={capture}
-        busy={busy}
-        onStartRecording={() =>
-          recording.mutate('start', { onError: fail('Não foi possível iniciar a gravação') })
-        }
-        onStopRecording={() =>
-          recording.mutate('stop', { onError: fail('Não foi possível concluir a gravação') })
-        }
-        onScreenshot={takeScreenshot}
-        onFinish={() =>
-          finish.mutate(capture.id, {
-            // O número do registro já vem na resposta: o diálogo não espera a nova consulta.
-            onSuccess: (record) =>
-              updateCache((current) => ({ ...current, ...record, status: 'FINISHED' })),
-            onError: fail('Não foi possível concluir o registro'),
-          })
-        }
-        onCancel={() => setConfirmCancel(true)}
-      />
+/** Tela: nada a fazer além de esperar o resultado. */
+function ScreenshotInProgress({ capture }: { capture: Capture }) {
+  return (
+    <section
+      aria-label="Captura de tela em andamento"
+      className="flex aspect-video max-h-96 flex-col items-center justify-center gap-3 rounded-lg border bg-muted px-6 text-center"
+    >
+      <LoaderCircleIcon aria-hidden className="size-7 animate-spin text-primary" />
+      <p className="text-base font-medium">
+        {capture.state === 'INICIANDO'
+          ? 'Abrindo a página no navegador seguro…'
+          : 'Tirando a imagem da página…'}
+      </p>
+      <p className="text-sm text-muted-foreground">
+        Isso costuma levar poucos segundos. O registro abre aqui quando a imagem estiver salva.
+      </p>
+    </section>
+  )
+}
+
+/** Vídeo: a página ao vivo, "Parar gravação", partes salvas e créditos gastos. */
+function LiveRecording({ capture }: { capture: Capture }) {
+  const refresh = useRefreshEndedCapture(capture.id)
+  const socket = useCaptureSocket(capture.id, { enabled: true, onEnded: () => void refresh() })
+  const stop = useStopCapture(capture.id)
+  const [stopRequested, setStopRequested] = useState(false)
+
+  const recording = capture.state === 'EM_ANDAMENTO'
+  const connected = socket.status === 'open'
+  const reconnecting = recording && !connected && socket.lastFrame !== null
+  const spent = Math.max(0, capture.creditsDebited - capture.creditsRefunded)
+  const stopping = stop.isPending || stopRequested
+
+  const onStop = () =>
+    stop.mutate(undefined, {
+      onSuccess: () => setStopRequested(true),
+      onError: (error) =>
+        toast.error('Não foi possível parar a gravação', {
+          description: getErrorMessage(error),
+        }),
+    })
+
+  return (
+    <>
+      <div className="flex flex-col gap-2">
+        <div className="flex flex-wrap items-center gap-3">
+          <Button onClick={onStop} disabled={!recording || stopping}>
+            <SquareIcon aria-hidden />
+            {stopping ? 'Parando e salvando…' : 'Parar gravação'}
+          </Button>
+          <dl className="flex flex-wrap gap-x-5 gap-y-1 text-sm">
+            <div className="flex gap-1.5">
+              <dt className="text-muted-foreground">Partes salvas:</dt>
+              <dd className="font-medium">{formatNumber(capture.parts)}</dd>
+            </div>
+            <div className="flex gap-1.5">
+              <dt className="text-muted-foreground">Créditos gastos:</dt>
+              <dd className="font-medium">{formatCredits(spent)}</dd>
+            </div>
+          </dl>
+          {recording && (
+            <div className="ml-auto">
+              <RecordingBadge startedAt={capture.startedAt} />
+            </div>
+          )}
+        </div>
+        <p className="text-sm text-muted-foreground">
+          {capture.state === 'INICIANDO'
+            ? 'A gravação começa sozinha assim que a página abrir.'
+            : `Tudo o que você fizer no navegador abaixo está sendo gravado. A cada ${CAPTURE_PRICING.videoBlockMinutes} min, mais ${formatCredits(CAPTURE_PRICING.videoBlockCredits)}; a gravação termina sozinha em ${CAPTURE_PRICING.maxVideoMinutes / 60} hora.`}
+        </p>
+      </div>
 
       {reconnecting && (
         <Alert>
           <WifiOffIcon />
           <AlertTitle>Conexão com o navegador perdida</AlertTitle>
-          <AlertDescription>Tentando reconectar…</AlertDescription>
+          <AlertDescription>Tentando reconectar… A gravação continua no servidor.</AlertDescription>
         </Alert>
       )}
 
@@ -191,130 +214,73 @@ function LiveSession({ capture, socket }: { capture: Capture; socket: Socket }) 
         url={capture.url}
         frame={socket.lastFrame}
         send={socket.send}
-        interactive={live && socket.status === 'open'}
-        recording={status === 'RECORDING'}
-        overlay={sessionOverlay(status, capture, !!socket.lastFrame)}
+        interactive={recording && connected && !stopping}
+        recording={recording}
+        overlay={liveOverlay(capture, socket.lastFrame !== null, stopping)}
       />
-
-      <ScreenshotStrip screenshots={capture.screenshots} thumbnails={thumbnails} />
-
-      <CaptureFinishedDialog
-        capture={capture}
-        open={status === 'FINISHED' && dismissed !== 'FINISHED'}
-        onOpenChange={(open) => !open && setDismissed('FINISHED')}
-        balance={balance.data?.balance}
-      />
-      <CaptureFailedDialog
-        open={status === 'FAILED' && dismissed !== 'FAILED'}
-        onOpenChange={(open) => !open && setDismissed('FAILED')}
-        onRetry={() => void retry()}
-        retrying={retrying}
-      />
-
-      <CancelCaptureDialog
-        open={confirmCancel}
-        onOpenChange={setConfirmCancel}
-        pending={cancel.isPending}
-        onConfirm={() =>
-          cancel.mutate(capture.id, {
-            onSuccess: () => {
-              updateCache((current) => ({ ...current, status: 'CANCELED' }))
-              setConfirmCancel(false)
-              toast.success('Registro cancelado', { description: 'Nenhum crédito foi cobrado.' })
-              void navigate('/capturas/nova', { replace: true })
-            },
-            onError: fail('Não foi possível cancelar o registro'),
-          })
-        }
-      />
-    </SessionLayout>
-  )
-}
-
-function SessionLayout({ children }: { children: ReactNode }) {
-  return (
-    <>
-      <PageHeader
-        title="Iniciar Registro de Conteúdo"
-        description="Preencha os dados abaixo para iniciar um novo registro"
-      />
-      <div className="flex max-w-6xl flex-col gap-6">{children}</div>
     </>
   )
 }
 
-/** Título e URL do registro, bloqueados durante a sessão (Figma). */
-function LockedFields({ capture }: { capture: Capture }) {
-  return (
-    <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
-      <div className="flex flex-col gap-2">
-        <Label htmlFor="sessao-titulo">Título do Registro</Label>
-        <Input id="sessao-titulo" value={capture.title} readOnly className="bg-muted" />
-      </div>
-      <div className="flex flex-col gap-2">
-        <Label htmlFor="sessao-url">URL do site</Label>
-        <Input id="sessao-url" value={capture.url} readOnly className="bg-muted font-mono" />
-      </div>
-    </div>
-  )
-}
-
 /**
- * O que cobre o navegador fora do estado "site aberto"; `null` sem cobertura.
- * Uma função, e não um componente: um elemento que renderiza `null` ainda
- * seria "truthy" e a moldura da cobertura apareceria por cima do site.
+ * O que cobre o navegador antes do primeiro quadro ou enquanto a gravação fecha; `null`
+ * sem cobertura. Uma função, e não um componente: um elemento que renderiza `null`
+ * ainda seria "truthy" e a moldura da cobertura apareceria por cima da página.
  */
-function sessionOverlay(status: CaptureStatus, capture: Capture, hasFrame: boolean): ReactNode {
-  if (status === 'LOADING' || ((status === 'READY' || status === 'RECORDING') && !hasFrame)) {
+function liveOverlay(capture: Capture, hasFrame: boolean, stopping: boolean): ReactNode {
+  if (stopping) {
     return (
       <>
         <LoaderCircleIcon aria-hidden className="size-7 animate-spin text-primary" />
-        <p className="text-base font-medium">Abrindo o site no navegador seguro…</p>
-        <p className="text-sm text-muted-foreground">Isso costuma levar poucos segundos.</p>
+        <p className="text-base font-medium">Salvando a última parte da gravação…</p>
       </>
     )
   }
-  if (status === 'LOAD_FAILED') return <LoadFailed capture={capture} />
-  if (isFinalCaptureStatus(status)) {
-    // Diálogos de conclusão e falha: task C5.
+  if (capture.state === 'INICIANDO' || !hasFrame) {
     return (
       <>
-        <p className="text-base font-medium">{STATUS_ANNOUNCEMENT[status]}</p>
-        <Button asChild variant="outline" size="sm">
-          <Link to="/registros">Ver a lista dos registros</Link>
-        </Button>
+        <LoaderCircleIcon aria-hidden className="size-7 animate-spin text-primary" />
+        <p className="text-base font-medium">Abrindo a página no navegador seguro…</p>
+        <p className="text-sm text-muted-foreground">Isso costuma levar poucos segundos.</p>
       </>
     )
   }
   return null
 }
 
-/** Site fora do ar: nada foi cobrado; dá para tentar de novo ou trocar o endereço. */
-function LoadFailed({ capture }: { capture: Capture }) {
-  const navigate = useNavigate()
-  const { retry, pending } = useRetryCapture(capture)
-
+function SessionLayout({ children }: { children: ReactNode }) {
   return (
     <>
-      <CircleAlertIcon aria-hidden className="size-8 text-destructive" />
-      <p className="text-lg font-semibold">Não foi possível abrir o site</p>
-      <p className="max-w-lg text-sm text-muted-foreground">
-        O endereço não respondeu. Confira se ele está correto e se o site está no ar. Nenhum crédito
-        foi consumido.
-      </p>
-      <div className="mt-1 flex flex-wrap justify-center gap-2">
-        <Button onClick={() => void retry()} disabled={pending}>
-          {pending ? 'Abrindo…' : 'Tentar novamente'}
-        </Button>
-        <Button
-          variant="secondary"
-          onClick={() =>
-            void navigate('/capturas/nova', { state: { title: capture.title, url: capture.url } })
-          }
-        >
-          Alterar endereço
-        </Button>
-      </div>
+      <PageHeader
+        title="Registro de Conteúdo"
+        description="Acompanhe a captura até o registro ficar pronto"
+      />
+      <div className="flex max-w-6xl flex-col gap-6">{children}</div>
     </>
+  )
+}
+
+/** Título, URL e tipo do registro, só para leitura durante a captura. */
+function LockedFields({ capture, title }: { capture: Capture; title: string | undefined }) {
+  return (
+    <div className="grid grid-cols-1 gap-6 md:grid-cols-[1fr_1fr_auto]">
+      <div className="flex flex-col gap-2">
+        <Label htmlFor="sessao-titulo">Título do Registro</Label>
+        <Input id="sessao-titulo" value={title ?? ''} readOnly className="bg-muted" />
+      </div>
+      <div className="flex flex-col gap-2">
+        <Label htmlFor="sessao-url">URL do site</Label>
+        <Input id="sessao-url" value={capture.url} readOnly className="bg-muted font-mono" />
+      </div>
+      <div className="flex flex-col gap-2">
+        <Label htmlFor="sessao-tipo">Tipo</Label>
+        <Input
+          id="sessao-tipo"
+          value={capture.type === 'TELA' ? 'Tela' : 'Vídeo'}
+          readOnly
+          className="bg-muted md:w-28"
+        />
+      </div>
+    </div>
   )
 }

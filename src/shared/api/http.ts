@@ -76,6 +76,9 @@ export function buildLoginRedirect(location: Pick<Location, 'pathname' | 'search
  */
 const HANDLED_FORBIDDEN_CODES = new Set(['EMAIL_NAO_CONFIRMADO'])
 
+/** 5xx previstos, que a tela explica sozinha (sem o aviso genérico de erro no servidor). */
+const HANDLED_SERVER_CODES = new Set(['CAPACIDADE_DE_CAPTURA_ESGOTADA'])
+
 function errorCode(data: unknown) {
   if (typeof data !== 'object' || data === null || !('code' in data)) return undefined
   return typeof data.code === 'string' ? data.code : undefined
@@ -122,6 +125,8 @@ export function handleHttpError(error: unknown) {
     })
     return
   }
+
+  if (code && HANDLED_SERVER_CODES.has(code)) return
 
   if (status === undefined || status >= 500) {
     toast.error('Algo deu errado', {

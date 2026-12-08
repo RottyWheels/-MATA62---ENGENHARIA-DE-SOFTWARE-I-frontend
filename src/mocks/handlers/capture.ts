@@ -1,37 +1,38 @@
 import { delay, http, HttpResponse, ws } from 'msw'
 
-import type {
-  Capture,
-  CapturePrice,
-  CaptureScreenshot,
-  CaptureStatus,
-  CreateCaptureRequest,
-  ServerMessage,
+import {
+  CAPTURE_ENDED_CLOSE_CODE,
+  CAPTURE_PRICING,
+  type Capture,
+  type CaptureEndReason,
+  type CaptureState,
+  type CreateCaptureRequest,
 } from '@/features/capture'
 
 import { problem } from '../utils'
 import { getSessionUser } from './auth'
-import { authorize, getBalance, spendCredits } from './organizations'
-import { addMockRecord } from './records'
+import { addCredits, authorize, getBalance, spendCredits } from './organizations'
+import { addMockRecord, attachMockRecordFile, endMockRecord } from './records'
 
 /**
- * PROVISÓRIO: as rotas de captura não existem no backend e não são contrato.
+ * Backend de captura em memória, no contrato do módulo `capture` do backend: o crédito sai
+ * ao iniciar, o registro existe desde o início, a tela termina sozinha e o vídeo grava
+ * partes até o usuário parar. Ao terminar, o WebSocket fecha com o código 4000.
  *
- * Backend de captura em memória: a sessão abre o "site" depois de
- * {@link MOCK_LOAD_MS}, manda quadros pelo WebSocket e, ao concluir, desconta o
- * crédito e cria um registro em processamento. Um endereço com `nao-abre` simula
- * um site fora do ar (`LOAD_FAILED`); com `falha-gravacao`, a sessão falha 3 s
- * depois de começar a gravar (`FAILED`).
+ * Endereços de demonstração: `nao-abre` (a página não abre: `FALHOU`, crédito estornado),
+ * `falha-gravacao` (o navegador cai 3 s depois de abrir: `INTERROMPIDA`), `sem-vaga`
+ * (503 sem capacidade) e `localhost`/`192.168.`/`10.` (422 endereço não permitido).
  */
 
-/** Créditos por registro nos mocks. */
-export const MOCK_PRICE: CapturePrice = { creditsPerRecord: 1 }
-
-/** Tempo que o navegador remoto simulado leva para abrir o site. */
+/** Tempo que o navegador remoto simulado leva para abrir a página. */
 export const MOCK_LOAD_MS = 800
+/** Duração de cada parte de vídeo nos mocks (no backend, 30 s). */
+export const MOCK_PART_MS = 2_000
+/** Partes por bloco cobrado nos mocks (no backend, 10 partes de 30 s = 5 min). */
+export const MOCK_PARTS_PER_BLOCK = 5
 
-/** Abertura automática do site; os testes podem desligá-la e abrir na hora certa. */
-let autoLoad = true
+/** Abertura e partes automáticas; os testes podem desligá-las e avançar na hora certa. */
+let autoRun = true
 
 /** JPEG 1×1 (cinza) para quando não há `OffscreenCanvas` (testes no jsdom). */
 const TINY_JPEG =
@@ -39,23 +40,21 @@ const TINY_JPEG =
 
 /** Intervalo mínimo entre quadros enviados em resposta à interação. */
 const FRAME_INTERVAL_MS = 250
-
-function isMouseMove(data: unknown) {
-  if (typeof data !== 'string') return false
-  try {
-    const message = JSON.parse(data) as { type?: string; action?: string }
-    return message.type === 'mouse' && message.action === 'move'
-  } catch {
-    return false
-  }
-}
-
 const FRAME_WIDTH = 1280
 const FRAME_HEIGHT = 720
 
-type Client = { send: (data: string) => void; close: () => void }
+type Client = {
+  send: (data: Blob) => void
+  close: (code?: number, reason?: string) => void
+}
 
-type StoredCapture = Capture & { ownerId: string; organizationId: string; ownerName: string }
+type StoredCapture = Capture & {
+  title: string
+  ownerId: string
+  ownerName: string
+  organizationId: string
+  idempotencyKey: string
+}
 
 const captures = new Map<string, StoredCapture>()
 const clients = new Map<string, Set<Client>>()
@@ -63,7 +62,7 @@ const timers = new Set<ReturnType<typeof setTimeout>>()
 let nextId = 1
 
 export function resetCaptureMock() {
-  autoLoad = true
+  autoRun = true
   for (const timer of timers) clearTimeout(timer)
   timers.clear()
   captures.clear()
@@ -79,22 +78,25 @@ function later(ms: number, fn: () => void) {
   timers.add(timer)
 }
 
-function broadcast(id: string, message: ServerMessage) {
-  const data = JSON.stringify(message)
-  for (const client of clients.get(id) ?? []) client.send(data)
+/** ID (UUID) da captura de número `n` nos mocks. */
+export const mockCaptureId = (n: number) => `00000000-0000-4000-c000-${String(n).padStart(12, '0')}`
+
+const isRunning = (capture: StoredCapture) =>
+  capture.state === 'INICIANDO' || capture.state === 'EM_ANDAMENTO'
+
+function base64ToBlob(base64: string) {
+  const binary = atob(base64)
+  const bytes = new Uint8Array(binary.length)
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
+  return new Blob([bytes], { type: 'image/jpeg' })
 }
 
-function setStatus(capture: StoredCapture, status: CaptureStatus) {
-  capture.status = status
-  broadcast(capture.id, { type: 'status', status })
-}
-
-/** Desenha uma página de exemplo com o título e a URL; JPEG em base64. */
-async function renderFrame(capture: StoredCapture): Promise<string> {
-  if (typeof OffscreenCanvas === 'undefined') return TINY_JPEG
+/** Desenha uma página de exemplo com o título, a URL e as partes; JPEG. */
+async function renderFrame(capture: StoredCapture): Promise<Blob> {
+  if (typeof OffscreenCanvas === 'undefined') return base64ToBlob(TINY_JPEG)
   const canvas = new OffscreenCanvas(FRAME_WIDTH, FRAME_HEIGHT)
   const ctx = canvas.getContext('2d')
-  if (!ctx) return TINY_JPEG
+  if (!ctx) return base64ToBlob(TINY_JPEG)
   ctx.fillStyle = '#fafafa'
   ctx.fillRect(0, 0, FRAME_WIDTH, FRAME_HEIGHT)
   ctx.fillStyle = '#1f2937'
@@ -112,253 +114,269 @@ async function renderFrame(capture: StoredCapture): Promise<string> {
   ctx.font = '20px monospace'
   ctx.fillText(capture.url.slice(0, 52), 680, 230)
   ctx.font = '18px monospace'
-  ctx.fillText(new Date().toISOString().slice(11, 19) + ' UTC', 680, 270)
-  const blob = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.8 })
-  const bytes = new Uint8Array(await blob.arrayBuffer())
-  let binary = ''
-  for (const byte of bytes) binary += String.fromCharCode(byte)
-  return btoa(binary)
+  ctx.fillText(`${new Date().toISOString().slice(11, 19)} UTC · ${capture.parts} partes`, 680, 270)
+  return canvas.convertToBlob({ type: 'image/jpeg', quality: 0.8 })
 }
 
 async function sendFrame(capture: StoredCapture) {
-  if (capture.status !== 'READY' && capture.status !== 'RECORDING') return
-  const data = await renderFrame(capture)
-  broadcast(capture.id, { type: 'frame', data, width: FRAME_WIDTH, height: FRAME_HEIGHT })
+  if (capture.state !== 'EM_ANDAMENTO' || capture.type !== 'VIDEO') return
+  const frame = await renderFrame(capture)
+  for (const client of clients.get(capture.id) ?? []) client.send(frame)
 }
 
-/** Termina de "abrir" o site: `READY` com um quadro, ou `LOAD_FAILED` (`nao-abre`). */
-function finishLoading(capture: StoredCapture) {
-  if (capture.status !== 'LOADING') return
-  if (capture.url.includes('nao-abre')) {
-    setStatus(capture, 'LOAD_FAILED')
+/** Encerra a captura: estado final, registro encerrado e WebSocket fechado com 4000. */
+function end(capture: StoredCapture, state: CaptureState, reason: CaptureEndReason | null) {
+  if (!isRunning(capture)) return
+  capture.state = state
+  capture.reason = reason
+  capture.finishedAt = new Date().toISOString()
+  endMockRecord(capture.recordId, state === 'CONCLUIDA' ? 'CONCLUIDO' : 'INTERROMPIDO')
+  for (const client of clients.get(capture.id) ?? []) {
+    client.close(CAPTURE_ENDED_CLOSE_CODE, 'CAPTURA_ENCERRADA')
+  }
+  clients.delete(capture.id)
+}
+
+function refund(capture: StoredCapture, credits: number) {
+  addCredits(capture.organizationId, credits)
+  capture.creditsRefunded += credits
+}
+
+/** Salva uma parte: a imagem (a tela termina) ou um trecho de vídeo (cobra o bloco seguinte). */
+function savePart(capture: StoredCapture) {
+  if (capture.state !== 'EM_ANDAMENTO') return
+  capture.parts++
+  const video = capture.type === 'VIDEO'
+  attachMockRecordFile(capture.recordId, {
+    name: video ? `video-${String(capture.parts).padStart(4, '0')}.ts` : 'imagem-0001.png',
+    kind: video ? 'VIDEO' : 'IMAGEM',
+    sizeBytes: video ? 3_800_000 : 1_200_000,
+    capturedAt: new Date().toISOString(),
+  })
+  if (!video) {
+    end(capture, 'CONCLUIDA', null)
     return
   }
-  setStatus(capture, 'READY')
   void sendFrame(capture)
+  // A parte seguinte abre um bloco novo: cobra no início dele; sem saldo, termina.
+  if (capture.parts % MOCK_PARTS_PER_BLOCK === 0) {
+    if (!spendCredits(capture.organizationId, CAPTURE_PRICING.videoBlockCredits)) {
+      end(capture, 'CONCLUIDA', 'SALDO_ESGOTADO')
+      return
+    }
+    capture.creditsDebited += CAPTURE_PRICING.videoBlockCredits
+  }
+  if (autoRun) later(MOCK_PART_MS, () => savePart(capture))
 }
 
-/**
- * Testes: `false` deixa as sessões novas em `LOADING` até {@link openMockSite},
- * para conferir o estado "abrindo" sem depender do relógio.
- */
-export function setMockAutoLoad(value: boolean) {
-  autoLoad = value
+/** Termina de abrir a página: `EM_ANDAMENTO`, ou `FALHOU` com estorno (`nao-abre`). */
+function finishLoading(capture: StoredCapture) {
+  if (capture.state !== 'INICIANDO') return
+  if (capture.url.includes('nao-abre')) {
+    refund(capture, capture.creditsDebited)
+    end(capture, 'FALHOU', 'PAGINA_NAO_ABRIU')
+    return
+  }
+  capture.state = 'EM_ANDAMENTO'
+  if (capture.type === 'VIDEO') void sendFrame(capture)
+  if (!autoRun) return
+  if (capture.type === 'TELA') later(300, () => savePart(capture))
+  else later(MOCK_PART_MS, () => savePart(capture))
+  if (capture.url.includes('falha-gravacao')) later(3_000, () => failMockCapture(capture.id))
 }
 
-/** Testes: termina de abrir o site de uma sessão na hora. */
+/** Testes: `false` deixa as capturas novas em `INICIANDO` e sem partes até o teste avançar. */
+export function setMockAutoRun(value: boolean) {
+  autoRun = value
+}
+
+/** Testes: termina de abrir a página de uma captura na hora. */
 export function openMockSite(id: string) {
   const capture = captures.get(id)
   if (capture) finishLoading(capture)
 }
 
-/** Simula uma falha depois que o site abriu (ex.: o navegador remoto caiu). */
+/** Testes: salva uma parte na hora (na tela, conclui). */
+export function saveMockPart(id: string) {
+  const capture = captures.get(id)
+  if (capture) savePart(capture)
+}
+
+/** Simula a queda do navegador: `INTERROMPIDA` com as partes salvas (ou `FALHOU` sem nenhuma). */
 export function failMockCapture(id: string) {
   const capture = captures.get(id)
-  if (capture && (capture.status === 'READY' || capture.status === 'RECORDING')) {
-    setStatus(capture, 'FAILED')
+  if (!capture || !isRunning(capture)) return
+  if (capture.parts === 0) {
+    refund(capture, capture.creditsDebited)
+    end(capture, 'FALHOU', 'FALHA_DO_MOTOR')
+  } else {
+    end(capture, 'INTERROMPIDA', 'FALHA_DO_MOTOR')
   }
 }
 
-function toCapture({
-  ownerId: _id,
-  organizationId: _organization,
-  ownerName: _name,
-  ...capture
-}: StoredCapture): Capture {
+function toCapture(stored: StoredCapture): Capture {
+  const {
+    title: _t,
+    ownerId: _o,
+    ownerName: _n,
+    organizationId: _g,
+    idempotencyKey: _k,
+    ...capture
+  } = stored
   return capture
 }
 
 const unauthenticated = () => problem(401, 'NAO_AUTENTICADO', 'Autenticação necessária.')
-const notFound = () => problem(404, 'CAPTURA_NAO_ENCONTRADA', 'Sessão de captura não encontrada.')
-const unavailable = (message: string) => problem(409, 'CAPTURA_INDISPONIVEL', message)
+const notFound = () => problem(404, 'CAPTURA_NAO_ENCONTRADA', 'Captura não encontrada.')
 
-/** A captura do usuário da sessão, ou a resposta de erro adequada. */
-function ownCapture(id: unknown): StoredCapture | Response {
-  const user = getSessionUser()
-  if (!user) return unauthenticated()
+/** A captura do usuário na organização ativa, ou a resposta de erro adequada. */
+function ownCapture(request: Request, id: unknown): StoredCapture | Response {
+  const access = authorize(request, 'CRIAR_REGISTROS')
+  if (access instanceof Response) return access
   const capture = captures.get(String(id))
-  return capture && capture.ownerId === user.id ? capture : notFound()
+  return capture &&
+    capture.ownerId === access.user.id &&
+    capture.organizationId === access.organizationId
+    ? capture
+    : notFound()
 }
 
 function isValidUrl(value: string) {
-  try {
-    const url = new URL(value)
-    return url.protocol === 'http:' || url.protocol === 'https:'
-  } catch {
-    return false
-  }
+  return /^https?:\/\/\S+$/.test(value)
 }
 
-const socket = ws.link('*/ws/capture/:id')
+function isInternalUrl(value: string) {
+  const host = new URL(value).hostname
+  return (
+    host === 'localhost' ||
+    host.startsWith('127.') ||
+    host.startsWith('10.') ||
+    host.startsWith('192.168.') ||
+    host === '169.254.169.254'
+  )
+}
+
+const socket = ws.link('*/api/captures/:id/live')
 
 export const captureHandlers = [
-  http.get('*/api/captures/price', async () => {
-    await delay(100)
-    if (!getSessionUser()) return unauthenticated()
-    return HttpResponse.json(MOCK_PRICE)
-  }),
-
   http.post('*/api/captures', async ({ request }) => {
     await delay()
     const access = authorize(request, 'CRIAR_REGISTROS')
     if (access instanceof Response) return access
     const { user, organizationId } = access
-    const body = (await request.json()) as CreateCaptureRequest
+
+    const idempotencyKey = request.headers.get('Idempotency-Key') ?? ''
+    if (!/^[A-Za-z0-9_-]{1,100}$/.test(idempotencyKey)) {
+      return problem(400, 'DADOS_INVALIDOS', 'Cabeçalho Idempotency-Key obrigatório.')
+    }
+    const repeated = [...captures.values()].find(
+      (c) => c.ownerId === user.id && c.idempotencyKey === idempotencyKey,
+    )
+    if (repeated) return HttpResponse.json(toCapture(repeated), { status: 200 })
+
+    const body = (await request.json()) as Partial<CreateCaptureRequest>
     const title = body.title?.trim() ?? ''
     const url = body.url?.trim() ?? ''
-
     const errors = []
-    if (!title) errors.push({ field: 'title', message: 'Informe o título do registro.' })
+    if (body.type !== 'TELA' && body.type !== 'VIDEO') {
+      errors.push({ field: 'type', message: 'Escolha TELA ou VIDEO.' })
+    }
+    if (!title || title.length > 150) {
+      errors.push({ field: 'title', message: 'Informe o título do registro.' })
+    }
     if (!isValidUrl(url)) {
       errors.push({ field: 'url', message: 'Informe um endereço válido, com http:// ou https://.' })
     }
     if (errors.length) return problem(400, 'DADOS_INVALIDOS', 'Dados inválidos.', errors)
+    const type = body.type!
 
-    if (getBalance(organizationId) < MOCK_PRICE.creditsPerRecord) {
-      return problem(402, 'SALDO_INSUFICIENTE', 'Seu saldo de créditos não cobre este registro.')
+    if (isInternalUrl(url)) {
+      return problem(422, 'URL_NAO_PERMITIDA', 'Endereço não permitido para captura.')
+    }
+    if (url.includes('sem-vaga')) {
+      return problem(
+        503,
+        'CAPACIDADE_DE_CAPTURA_ESGOTADA',
+        'Todas as capturas simultâneas estão em uso. Tente de novo em instantes.',
+      )
     }
 
-    const capture: StoredCapture = {
-      id: `cap-${nextId++}`,
+    const cost =
+      type === 'TELA' ? CAPTURE_PRICING.screenshotCredits : CAPTURE_PRICING.videoBlockCredits
+    if (getBalance(organizationId) < cost || !spendCredits(organizationId, cost)) {
+      return problem(402, 'SALDO_INSUFICIENTE', 'Saldo de créditos insuficiente.')
+    }
+
+    const startedAt = new Date().toISOString()
+    const record = addMockRecord({
+      organizationId,
       title,
       url,
-      status: 'LOADING',
-      cost: MOCK_PRICE.creditsPerRecord,
-      startedAt: new Date().toISOString(),
-      screenshots: [],
-      recordingStartedAt: null,
-      recordings: 0,
-      recordId: null,
-      recordNumber: null,
+      startedAt,
+      responsible: user.fullName,
+    })
+    const capture: StoredCapture = {
+      id: mockCaptureId(nextId++),
+      recordId: record.id,
+      type,
+      state: 'INICIANDO',
+      url,
+      parts: 0,
+      creditsDebited: cost,
+      creditsRefunded: 0,
+      reason: null,
+      startedAt,
+      finishedAt: null,
+      title,
       ownerId: user.id,
-      organizationId,
       ownerName: user.fullName,
+      organizationId,
+      idempotencyKey,
     }
     captures.set(capture.id, capture)
+    if (autoRun) later(MOCK_LOAD_MS, () => finishLoading(capture))
 
-    if (autoLoad) later(MOCK_LOAD_MS, () => finishLoading(capture))
-
-    return HttpResponse.json(toCapture(capture), { status: 201 })
+    return HttpResponse.json(toCapture(capture), { status: 202 })
   }),
 
-  http.get('*/api/captures/:id', async ({ params }) => {
+  http.get('*/api/captures/:id', async ({ request, params }) => {
     await delay(100)
-    const capture = ownCapture(params.id)
+    if (!getSessionUser()) return unauthenticated()
+    const capture = ownCapture(request, params.id)
     return capture instanceof Response ? capture : HttpResponse.json(toCapture(capture))
   }),
 
-  http.post('*/api/captures/:id/screenshots', async ({ params }) => {
-    await delay(200)
-    const capture = ownCapture(params.id)
-    if (capture instanceof Response) return capture
-    if (capture.status !== 'READY' && capture.status !== 'RECORDING') {
-      return unavailable('Só é possível capturar a tela com o site aberto.')
-    }
-    const screenshot: CaptureScreenshot = {
-      name: `captura-${String(capture.screenshots.length + 1).padStart(2, '0')}.png`,
-      capturedAt: new Date().toISOString(),
-    }
-    capture.screenshots.push(screenshot)
-    return HttpResponse.json(screenshot, { status: 201 })
-  }),
-
-  http.post('*/api/captures/:id/recording/start', async ({ params }) => {
+  http.post('*/api/captures/:id/stop', async ({ request, params }) => {
     await delay(150)
-    const capture = ownCapture(params.id)
+    const capture = ownCapture(request, params.id)
     if (capture instanceof Response) return capture
-    if (capture.status !== 'READY') return unavailable('A gravação só começa com o site aberto.')
-    capture.recordingStartedAt = new Date().toISOString()
-    setStatus(capture, 'RECORDING')
-    // Demonstração da falha: um endereço com `falha-gravacao` cai durante a gravação.
-    if (capture.url.includes('falha-gravacao')) later(3_000, () => failMockCapture(capture.id))
-    return HttpResponse.json(toCapture(capture))
-  }),
-
-  http.post('*/api/captures/:id/recording/stop', async ({ params }) => {
-    await delay(150)
-    const capture = ownCapture(params.id)
-    if (capture instanceof Response) return capture
-    if (capture.status !== 'RECORDING') return unavailable('Não há gravação em andamento.')
-    capture.recordingStartedAt = null
-    capture.recordings++
-    setStatus(capture, 'READY')
-    return HttpResponse.json(toCapture(capture))
-  }),
-
-  http.post('*/api/captures/:id/finish', async ({ params }) => {
-    await delay()
-    const capture = ownCapture(params.id)
-    if (capture instanceof Response) return capture
-    if (capture.status !== 'READY' && capture.status !== 'RECORDING') {
-      return unavailable('Esta sessão de captura já terminou.')
+    // Parar fecha a parte em andamento e conclui logo depois; a resposta ainda é o estado atual.
+    if (capture.type === 'VIDEO' && capture.state === 'EM_ANDAMENTO') {
+      later(400, () => {
+        if (capture.state !== 'EM_ANDAMENTO') return
+        savePartWithoutContinuing(capture)
+        end(capture, 'CONCLUIDA', 'PARADA_PELO_USUARIO')
+      })
     }
-    if (capture.status === 'RECORDING') {
-      capture.recordingStartedAt = null
-      capture.recordings++
-    }
-    if (capture.screenshots.length === 0 && capture.recordings === 0) {
-      return unavailable('Capture ao menos uma tela ou grave um vídeo antes de concluir.')
-    }
-    if (!spendCredits(capture.organizationId, capture.cost)) {
-      return problem(402, 'SALDO_INSUFICIENTE', 'Seu saldo de créditos não cobre este registro.')
-    }
-
-    const files = [
-      ...capture.screenshots.map((s) => ({
-        name: s.name,
-        kind: 'IMAGEM' as const,
-        sizeBytes: 1_200_000,
-        capturedAt: s.capturedAt,
-      })),
-      ...Array.from({ length: capture.recordings }, (_, index) => ({
-        name: `video-navegacao-${index + 1}.mp4`,
-        kind: 'VIDEO' as const,
-        sizeBytes: 38_000_000,
-        capturedAt: new Date().toISOString(),
-      })),
-    ]
-    const record = addMockRecord({
-      organizationId: capture.organizationId,
-      title: capture.title,
-      url: capture.url,
-      startedAt: capture.startedAt,
-      responsible: capture.ownerName,
-      files,
-    })
-    capture.recordId = record.id
-    capture.recordNumber = record.number
-    setStatus(capture, 'FINISHED')
-    return HttpResponse.json({ recordId: record.id, recordNumber: record.number })
-  }),
-
-  http.post('*/api/captures/:id/cancel', async ({ params }) => {
-    await delay(150)
-    const capture = ownCapture(params.id)
-    if (capture instanceof Response) return capture
-    if (capture.status === 'FINISHED') return unavailable('Esta sessão já virou um registro.')
-    if (capture.status !== 'CANCELED') setStatus(capture, 'CANCELED')
-    return new HttpResponse(null, { status: 204 })
+    return HttpResponse.json(toCapture(capture), { status: 202 })
   }),
 
   socket.addEventListener('connection', ({ client, params }) => {
     const capture = captures.get(String(params.id))
-    if (!capture) {
-      client.close(4404, 'Sessão de captura não encontrada.')
+    // No backend, o handshake responde 404; aqui, a conexão fecha sem o código 4000.
+    if (!capture || !isRunning(capture)) {
+      client.close(1008, 'CAPTURA_NAO_ENCONTRADA')
       return
     }
     const set = clients.get(capture.id) ?? new Set<Client>()
     set.add(client)
     clients.set(capture.id, set)
-
-    client.send(JSON.stringify({ type: 'status', status: capture.status }))
     void sendFrame(capture)
 
-    // Clique, rolagem e teclado: o "site" responde com um quadro novo. Movimento do
-    // mouse não muda a página, e no máximo um quadro a cada FRAME_INTERVAL_MS: gerar
-    // um JPEG por mensagem travava a aba.
+    // Ação do usuário: a "página" responde com um quadro novo, no máximo um a cada
+    // FRAME_INTERVAL_MS (gerar um JPEG por mensagem travava a aba).
     let lastFrameAt = 0
-    client.addEventListener('message', (event) => {
-      if (isMouseMove(event.data)) return
+    client.addEventListener('message', () => {
       const now = Date.now()
       if (now - lastFrameAt < FRAME_INTERVAL_MS) return
       lastFrameAt = now
@@ -367,3 +385,14 @@ export const captureHandlers = [
     client.addEventListener('close', () => set.delete(client))
   }),
 ]
+
+/** A última parte, ao parar: salva sem agendar a próxima nem cobrar bloco novo. */
+function savePartWithoutContinuing(capture: StoredCapture) {
+  capture.parts++
+  attachMockRecordFile(capture.recordId, {
+    name: `video-${String(capture.parts).padStart(4, '0')}.ts`,
+    kind: 'VIDEO',
+    sizeBytes: 1_900_000,
+    capturedAt: new Date().toISOString(),
+  })
+}
