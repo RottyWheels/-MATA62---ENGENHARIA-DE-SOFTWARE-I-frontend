@@ -31,10 +31,17 @@ declare module 'axios' {
   }
 }
 
-// `/organizations` fica de fora: é por ali que uma aba desatualizada se corrige.
+/**
+ * Rotas sem papel em que o cabeçalho não faz sentido: a lista e a troca da organização ativa
+ * (é por ali que uma aba desatualizada se corrige) e a criação de escritório. Membros e
+ * convites (`/organizations/active/...`) exigem papel e precisam do cabeçalho nas escritas.
+ */
+const WITHOUT_ORGANIZATION_HEADER = new Set(['/organizations', '/organizations/active'])
+
 http.interceptors.request.use((config) => {
   const id = getDisplayedOrganizationId()
-  if (id && !config.url?.replace(/^\/api/, '').startsWith('/organizations')) {
+  const path = config.url?.replace(/^\/api/, '').replace(/[?#].*$/, '') ?? ''
+  if (id && !WITHOUT_ORGANIZATION_HEADER.has(path)) {
     config.headers.set(ORGANIZATION_HEADER, id)
   }
   return config

@@ -2,6 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
 
+import { setMockInviteOnly } from '@/mocks/handlers/auth'
 import { server } from '@/mocks/server'
 import type { ProblemDetail } from '@/shared/api/problem-detail'
 import { renderRoutes } from '@/test/render'
@@ -18,6 +19,22 @@ function renderRegister() {
 }
 
 describe('RegisterPage', () => {
+  it('CADASTRO_SOMENTE_POR_CONVITE troca o formulário pela explicação', async () => {
+    setMockInviteOnly(true)
+    const { user } = renderRegister()
+
+    await user.type(screen.getByLabelText('Nome completo'), 'Pessoa Teste')
+    await user.type(screen.getByLabelText('E-mail'), 'pessoa@veridt.test')
+    await user.type(screen.getByLabelText('CPF'), '11144477735')
+    await user.type(screen.getByLabelText('Senha'), 'Senha#Forte1')
+    await user.type(screen.getByLabelText('Confirmar senha'), 'Senha#Forte1')
+    await user.click(screen.getByRole('button', { name: 'Criar conta' }))
+
+    expect(await screen.findByText('Cadastro só por convite')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Criar conta' })).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Já tenho uma conta' })).toBeInTheDocument()
+  })
+
   it('mostra o campo OAB só para advogado', async () => {
     const { user } = renderRegister()
 

@@ -8,6 +8,7 @@ export const AUTH_ENDPOINTS = {
   login: '/api/auth/login',
   logout: '/api/auth/logout',
   register: '/api/auth/register',
+  registerByInvitation: '/api/auth/register/invitation',
   passwordReset: '/api/auth/password-reset',
   passwordResetConfirm: '/api/auth/password-reset/confirm',
   emailConfirmationConfirm: '/api/auth/email-confirmation/confirm',

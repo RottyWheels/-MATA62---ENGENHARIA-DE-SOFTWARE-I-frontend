@@ -79,7 +79,7 @@ test('comprar Pix, simular a aprovação, ver "aprovado" e o saldo subir', async
   await page.getByLabel('Senha', { exact: true }).fill(password)
   await page.getByRole('button', { name: 'Entrar' }).click()
   await expect(page.getByRole('heading', { name: 'Compra de Créditos' })).toBeVisible()
-  await expect(page.getByText('Saldo de créditos atual: 0')).toBeVisible()
+  await expect(page.getByText('Saldo de créditos da organização ativa: 0')).toBeVisible()
   await expect(page.getByTestId('saldo-creditos')).toHaveText('Créditos: 0')
 
   // Pix do pacote Médio (valores do backend), com o QR Code e o copia-e-cola fictícios.
@@ -96,7 +96,7 @@ test('comprar Pix, simular a aprovação, ver "aprovado" e o saldo subir', async
   await dialog.getByRole('button', { name: 'Simular aprovação' }).click()
   await expect(dialog.getByText('Pagamento aprovado')).toBeVisible({ timeout: 15_000 })
   await expect(page.getByTestId('saldo-creditos')).toHaveText('Créditos: 50')
-  await expect(page.getByText('Saldo de créditos atual: 50')).toBeVisible()
+  await expect(page.getByText('Saldo de créditos da organização ativa: 50')).toBeVisible()
 
   await waitForEmail(request, email, 'Compra de créditos confirmada')
 })

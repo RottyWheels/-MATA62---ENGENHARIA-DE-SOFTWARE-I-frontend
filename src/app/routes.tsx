@@ -65,6 +65,14 @@ export const routes: RouteObject[] = [
               Component: (await import('@/features/auth/pages/ConfirmEmailPage')).ConfirmEmailPage,
             }),
           },
+          {
+            // Com ou sem sessão: logado aceita, sem sessão entra ou se cadastra pelo link.
+            path: 'convite',
+            lazy: async () => ({
+              Component: (await import('@/features/organizations/pages/InvitationPage'))
+                .InvitationPage,
+            }),
+          },
         ],
       },
       {
@@ -100,6 +108,18 @@ export const routes: RouteObject[] = [
                 lazy: async () => ({
                   Component: (await import('@/features/profile/pages/ProfilePage')).ProfilePage,
                 }),
+              },
+              {
+                element: <RequirePermission permission="GERIR_ORGANIZACAO" />,
+                children: [
+                  {
+                    path: 'organizacao',
+                    lazy: async () => ({
+                      Component: (await import('@/features/organizations/pages/OrganizationPage'))
+                        .OrganizationPage,
+                    }),
+                  },
+                ],
               },
               {
                 element: <RequirePermission permission="CRIAR_REGISTROS" />,

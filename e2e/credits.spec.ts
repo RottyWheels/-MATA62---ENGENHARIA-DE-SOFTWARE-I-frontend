@@ -11,7 +11,7 @@ test('comprar créditos com Pix e simular a aprovação atualiza o saldo', async
   await page.getByRole('button', { name: 'Entrar' }).click()
 
   await expect(page.getByRole('heading', { name: 'Compra de Créditos' })).toBeVisible()
-  await expect(page.getByText('Saldo de créditos atual: 10')).toBeVisible()
+  await expect(page.getByText('Saldo de créditos da organização ativa: 10')).toBeVisible()
 
   await page.getByRole('button', { name: 'Escolher: Médio' }).click()
   await page.getByLabel('CPF').pressSequentially('52998224725')

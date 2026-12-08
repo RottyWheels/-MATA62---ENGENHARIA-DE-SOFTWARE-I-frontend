@@ -115,6 +115,31 @@ Seguem o Figma "Lista dos Registros" e "Lista dos Registros - Detalhes", mais os
 
 Os tipos estão em `src/features/records/api/types.ts`. Status: `EM_ANDAMENTO`, `PROCESSANDO`, `CONCLUIDO` e `FALHOU`; um registro cancelado não é criado. Nos mocks, só o usuário de demonstração tem registros (25, com um processando que conclui sozinho em 20 s e dois que falharam); contas novas veem a lista vazia.
 
+## Organização: membros, convites e escritórios
+
+- **Organização** (`/organizacao`, só administrador): membros da organização ativa com nome, e-mail, data de entrada e papel. Mudar o papel ou remover alguém pede confirmação, porque o backend encerra as sessões da pessoa (e as suas, se for você). Abaixo ficam os convites pendentes, com o prazo e "Vencido" para os que passaram de 7 dias: "Convidar" (e-mail e papel, com o que cada papel pode fazer), "Reenviar" (novo prazo) e "Revogar". Na organização pessoal, a tela explica que ela não recebe membros e oferece criar um escritório.
+- **Criar escritório**: no seletor de organizações (qualquer conta) e na tela da organização pessoal. Depois de criar, o app passa a mostrar o escritório e abre `/organizacao` para convidar os membros.
+- **Convite** (`/convite?token=`, link do e-mail, `INVITATION_URL` no backend): nada é enviado ao abrir a página. Logado, "Aceitar convite" entra na organização e passa a mostrá-la; com a conta de outro e-mail, a tela explica e oferece "Entrar com outra conta". Sem sessão, "Já tenho conta: entrar" vai para o login e volta ao convite; "Criar conta" mostra o cadastro sem o campo de e-mail (a conta usa o e-mail do convite, já confirmado). Convite vencido, revogado ou usado mostra "Convite inválido".
+- **Cadastro só por convite**: se `/cadastro` receber 422 `CADASTRO_SOMENTE_POR_CONVITE` (instalação dedicada), o formulário dá lugar à explicação de que a conta é criada pelo link do convite.
+- **`X-Organizacao-Id`**: vai em toda requisição, menos em `GET /api/organizations`, `PUT /api/organizations/active` e `POST /api/organizations`, que não exigem papel. As escritas em membros e convites (`/api/organizations/active/...`) exigem o cabeçalho; sem ele, o backend responde 409 `ORGANIZACAO_ATIVA_ALTERADA`.
+
+### Contrato de organizações
+
+| Método   | Caminho                                             | Corpo                                  | Resposta                                                                        |
+| -------- | --------------------------------------------------- | -------------------------------------- | ------------------------------------------------------------------------------- |
+| `POST`   | `/api/organizations`                                | `name`, `type: "ESCRITORIO"`           | 201 `Organization` / 422 `CRIACAO_DE_ORGANIZACAO_INDISPONIVEL`                  |
+| `GET`    | `/api/organizations/active/members`                 | —                                      | 200 `Member[]` (`userId`, `fullName`, `email`, `role`, `joinedAt`)              |
+| `PUT`    | `/api/organizations/active/members/{userId}/role`   | `role`                                 | 200 `Member` / 409 `ULTIMO_ADMINISTRADOR`                                       |
+| `DELETE` | `/api/organizations/active/members/{userId}`        | —                                      | 204 / 409 `ULTIMO_ADMINISTRADOR`                                                |
+| `GET`    | `/api/organizations/active/invitations`             | —                                      | 200 `Invitation[]` (`id`, `email`, `role`, `createdAt`, `expiresAt`, `expired`) |
+| `POST`   | `/api/organizations/active/invitations`             | `email`, `role`                        | 201 `Invitation` / 409 `JA_E_MEMBRO`                                            |
+| `POST`   | `/api/organizations/active/invitations/{id}/resend` | —                                      | 201 `Invitation`                                                                |
+| `DELETE` | `/api/organizations/active/invitations/{id}`        | —                                      | 204                                                                             |
+| `POST`   | `/api/invitations/accept`                           | `token`                                | 200 `{ organizationId }` / 422 `CONVITE_INVALIDO`, `CONVITE_DE_OUTRO_EMAIL`     |
+| `POST`   | `/api/auth/register/invitation`                     | dados do cadastro sem `email`, `token` | 201 `UserResponse` / 422 `CONVITE_INVALIDO`                                     |
+
+A organização pessoal não recebe convites nem muda membros (422 `ORGANIZACAO_PESSOAL`); por isso a tela nem mostra as listas nela.
+
 ## Pré-requisitos
 
 - **Node 24** (veja `.nvmrc`).
@@ -159,6 +184,8 @@ Há duas contas já cadastradas (definidas em `src/mocks/handlers/auth.ts`):
 | ---------------------- | -------------------- | ------------------------------------------------------------------ |
 | `demo@veridt.test`     | `senha-demo-123`     | e-mail confirmado, com registros e créditos                        |
 | `pendente@veridt.test` | `senha-pendente-123` | e-mail não confirmado: o login responde 403 `EMAIL_NAO_CONFIRMADO` |
+
+O demo administra o escritório "Moraes & Lima", com outros membros e convites (um deles vencido), e é registrador no "Escritório Exemplo" e consulta na "Instituição Exemplo". Para testar o convite: `/convite?token=convite-demo` é um convite para a conta demo (aceite logado) e `/convite?token=convite-novo` é para `convidada@veridt.test`, que ainda não tem conta (cadastro pelo link). Os convites criados na tela escrevem o link no console (`[mocks] Convite para…`).
 
 `/confirmar-email?token=token-de-confirmacao` confirma a conta pendente. Contas criadas pelo cadastro também nascem sem confirmação; como não há servidor de e-mail, o mock escreve o link no console do navegador (`[mocks] E-mail de confirmação…`), no papel do Mailpit. Abra-o na mesma aba sem recarregar (recarregar apaga as contas criadas). Cada reenvio gera um link novo e invalida o anterior.
 
@@ -220,6 +247,7 @@ Para a confirmação de e-mail, use a branch `feature/email-confirmation` do bac
 | `/recuperar-senha`                 | Solicitar recuperação de senha                     | pública     | pronta                         |
 | `/redefinir-senha?token=`          | Nova senha (link do e-mail do backend)             | pública¹    | pronta                         |
 | `/confirmar-email?token=`          | Confirmação do e-mail (link do e-mail do backend)  | pública¹    | pronta                         |
+| `/convite?token=`                  | Aceite do convite ou cadastro pelo convite         | pública¹    | pronta                         |
 | `/`                                | Redireciona para `/registros`                      | autenticada | pronta                         |
 | `/creditos`                        | Compra: pacotes, faturamento e pagamento           | autenticada | pronta (mocks)                 |
 | `/creditos/checkout/:pacoteId`     | A mesma tela, com o pacote já escolhido            | autenticada | pronta (mocks)                 |
@@ -228,9 +256,10 @@ Para a confirmação de e-mail, use a branch `feature/email-confirmation` do bac
 | `/capturas/:id/sessao`             | Navegador remoto ao vivo                           | autenticada | abrindo, erro e pronto (mocks) |
 | `/registros`                       | Lista: busca, filtros e paginação na URL           | autenticada | pronta (mocks)                 |
 | `/registros/:id`                   | A lista com o painel de detalhes, relatório e ZIP  | autenticada | pronta (mocks)                 |
+| `/organizacao`                     | Membros e convites (só administrador)              | autenticada | pronta                         |
 | `*`                                | 404                                                | —           | pronta                         |
 
-- ¹ `/redefinir-senha` e `/confirmar-email` abrem mesmo com sessão ativa, porque o link chega por e-mail. Redefinir a senha encerra todas as sessões do usuário no backend.
+- ¹ `/redefinir-senha`, `/confirmar-email` e `/convite` abrem mesmo com sessão ativa, porque o link chega por e-mail. Redefinir a senha encerra todas as sessões do usuário no backend.
 - As rotas autenticadas ficam sob o `RequireAuth`, que consulta `GET /api/me`. Sem sessão (401), ele redireciona para `/login?redirect=<rota>`.
 - As rotas públicas ficam sob o `RedirectIfAuthenticated`: quem já está logado vai para `/` (ou para o `?redirect=`, aceito só se for um caminho interno).
 - Layouts e páginas são carregados sob demanda (`lazy`), um chunk por tela.
@@ -279,7 +308,7 @@ pnpm exec playwright install chromium   # só na primeira vez
 pnpm e2e
 ```
 
-Para o E2E contra o backend real (cadastro → link de confirmação lido no Mailpit → login → Pix → "Simular aprovação" → status aprovado → saldo sobe → e-mail "Compra de créditos confirmada"), suba o backend da branch `feature/credits` com `docker compose up --build` e rode `pnpm e2e:real`. Ele cria contas e pedidos de verdade no banco de desenvolvimento. `e2e/real-backend/capture.real.spec.ts` compra créditos, faz uma captura de tela de `https://example.com/` (cobra 1 crédito, espera "Ancorado" e baixa o PDF e o ZIP) e uma gravação (cobra 2 créditos, clica, rola e para). Para ele, o backend precisa aceitar a origem do front no WebSocket: suba com `CAPTURE_ALLOWED_ORIGINS="http://localhost:3000,http://localhost:5174"` e com o `.env` atualizado a partir do `.env.example` (sem `APP_DB_PASSWORD`, o backend reinicia em loop).
+Para o E2E contra o backend real (cadastro → link de confirmação lido no Mailpit → login → Pix → "Simular aprovação" → status aprovado → saldo sobe → e-mail "Compra de créditos confirmada"), suba o backend da branch `feature/credits` com `docker compose up --build` e rode `pnpm e2e:real`. Ele cria contas e pedidos de verdade no banco de desenvolvimento. `e2e/real-backend/organization.real.spec.ts` cria um escritório pelo seletor, convida uma pessoa sem conta e outra com conta, cadastra a primeira e faz a segunda aceitar pelos links do Mailpit, muda um papel e remove um membro (a sessão da pessoa removida cai). `e2e/real-backend/capture.real.spec.ts` compra créditos, faz uma captura de tela de `https://example.com/` (cobra 1 crédito, espera "Ancorado" e baixa o PDF e o ZIP) e uma gravação (cobra 2 créditos, clica, rola e para). Para ele, o backend precisa aceitar a origem do front no WebSocket: suba com `CAPTURE_ALLOWED_ORIGINS="http://localhost:3000,http://localhost:5174"` e com o `.env` atualizado a partir do `.env.example` (sem `APP_DB_PASSWORD`, o backend reinicia em loop).
 
 - **Vitest** (`jsdom`): setup em `src/test/setup.ts` com `@testing-library/jest-dom` e o servidor MSW (`onUnhandledFrame: 'error'`). Cobre os validadores (CPF, CEP, telefone, OAB/UF), a formatação, o `applyProblemDetailToForm`, o interceptor HTTP, o formulário de cadastro (a OAB só aparece e só é exigida para advogado; o formato `número/UF`; várias inscrições com tipo, repetidas, duas principais e remoção; a política de senha; o corpo enviado à API; erros de campo e conflitos 409 do backend), a redefinição de senha pelo link do e-mail, a confirmação de e-mail (os estados de `/confirmar-email`, um POST só no StrictMode, o token fora da URL, o 403 no login e o bloqueio de 60 s do reenvio), o login (incluindo o bloqueio de _open redirect_), o `RequireAuth`, a captura (contrato contra os mocks, `useCaptureSocket` com o WebSocket simulado, o formulário de Novo Registro com custo, saldo, 402 e erros do backend), os registros (API, lista, filtros, paginação, painel, relatório e download) e a compra de créditos (schema de faturamento, pacote pré-escolhido pela URL, Pix fictício com `Idempotency-Key` e aprovação, a mesma chave devolvendo o pedido com 200, chave nova quando o pedido muda, Mercado Pago, 400 `billing.*` e 422 `PACOTE_INDISPONIVEL`, o saldo em `/api/credits/balance`, a tela de status com os status em português, um status desconhecido sem quebrar a página e "Simular pagamento" só com a variável ligada). Como o jsdom não implementa `ResizeObserver` nem as APIs de ponteiro usadas pelo Radix, o setup define stubs mínimos.
 - **Playwright** (sobe o app com `VITE_ENABLE_MOCKS=true`): `e2e/smoke.spec.ts` testa rota protegida sem sessão → login com `redirect`, e cadastrar → "Confirme seu e-mail" → abrir o link → entrar → layout autenticado (com o saldo e o storage vazio) → sair; `e2e/credits.spec.ts` compra o pacote Médio com Pix, usa "Simular aprovação" e confere o saldo atualizado; `e2e/capture.spec.ts` faz um registro do começo ao fim (novo registro → site aberto → captura de tela → gravação → concluir → diálogo → painel do registro → lista) e o caso do site fora do ar (nada cobrado, volta ao formulário preenchido); `e2e/mobile.spec.ts` percorre login, lista, detalhes, novo registro, sessão e compra em 375 px e falha se alguma tela rolar para o lado; `e2e/email-confirmation.spec.ts` cobre o 403 no login com o reenvio, o link de confirmação (um POST só) e o link inválido pelo teclado, e confere as telas em 375 px; `e2e/keyboard.spec.ts` abre o painel de detalhes com Enter e confere que o foco entra no painel e volta para o link ao fechar.

@@ -111,7 +111,7 @@ describe('AppLayout: organização ativa', () => {
     )
     await user.click(await switcher())
     const menu = await screen.findByRole('menu')
-    await waitFor(() => expect(within(menu).getAllByRole('menuitemradio')).toHaveLength(2))
+    await waitFor(() => expect(within(menu).getAllByRole('menuitemradio')).toHaveLength(3))
     expect(getDisplayedOrganizationId()).toBe(MOCK_DEMO_PERSONAL_ID)
   })
 
