@@ -32,6 +32,21 @@ export async function getRecordExport(id: string, signal?: AbortSignal) {
   return { blob: response.data, filename: filenameFromDisposition(header) }
 }
 
+/** Baixa o relatório em PDF do registro ancorado; `filename` vem do `Content-Disposition`. */
+export async function getRecordReport(id: string, signal?: AbortSignal) {
+  const response = await http.get<Blob>(RECORDS_ENDPOINTS.report(id).replace(/^\/api/, ''), {
+    responseType: 'blob',
+    signal,
+  })
+  const header = response.headers['content-disposition'] as string | undefined
+  return { blob: response.data, filename: filenameFromDisposition(header) }
+}
+
+/** 409: o registro ainda não foi ancorado, e o relatório só é gerado depois. */
+export const REPORT_PENDING = 'RELATORIO_PENDENTE'
+/** 422: um arquivo (ou o relatório) não confere com o hash registrado. */
+export const INTEGRITY_VIOLATION = 'INTEGRIDADE_VIOLADA'
+
 export const getRecordsQueryKey = (query: RecordsQuery = {}) => ['records', 'list', query] as const
 export const getRecordQueryKey = (id: string) => ['records', 'detail', id] as const
 
@@ -47,17 +62,25 @@ export function useRecords(query: RecordsQuery) {
 /** Intervalo de consulta enquanto o registro ainda não terminou. */
 export const RECORD_POLL_MS = 5_000
 
+/** Intervalo de consulta enquanto a ancoragem está pendente (pode demorar sem rede). */
+export const ANCHORING_POLL_MS = 15_000
+
 export const isRecordPending = (status: RecordStatus | undefined) => status === 'EM_ANDAMENTO'
 
 /**
- * Detalhes de um registro; consulta de novo enquanto ele estiver em andamento. `poll: false` mantém os dados sem novas consultas (painel fechando).
+ * Detalhes de um registro; consulta de novo enquanto ele estiver em andamento ou com a
+ * ancoragem pendente. `poll: false` mantém os dados sem novas consultas (painel fechando).
  */
 export function useRecord(id: string | undefined, { poll = true }: { poll?: boolean } = {}) {
   return useQuery<RecordDetails, RecordsError>({
     queryKey: getRecordQueryKey(id ?? ''),
     queryFn: ({ signal }) => getRecord(id ?? '', signal),
     enabled: !!id,
-    refetchInterval: (query) =>
-      poll && isRecordPending(query.state.data?.status) ? RECORD_POLL_MS : false,
+    refetchInterval: (query) => {
+      const data = query.state.data
+      if (!poll || !data) return false
+      if (isRecordPending(data.status)) return RECORD_POLL_MS
+      return data.anchoring === 'PENDENTE' ? ANCHORING_POLL_MS : false
+    },
   })
 }

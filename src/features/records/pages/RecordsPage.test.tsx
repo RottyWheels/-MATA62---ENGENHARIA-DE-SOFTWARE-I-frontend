@@ -1,8 +1,14 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
+import { toast } from 'sonner'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { corruptMockRecord, mockRecordId } from '@/mocks/handlers/records'
+import {
+  anchorMockRecord,
+  corruptMockRecord,
+  MOCK_PENDING_ANCHOR_NUMBER,
+  mockRecordId,
+} from '@/mocks/handlers/records'
 import { server } from '@/mocks/server'
 import { http as api } from '@/shared/api/http'
 import { saveBlob } from '@/shared/lib/download'
@@ -12,8 +18,8 @@ import { MOCK_INSTITUTION_ID } from '@/mocks/handlers/organizations'
 
 import { RecordsPage } from './RecordsPage'
 
-vi.mock('@/shared/lib/download', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/shared/lib/download')>()),
+vi.mock(import('@/shared/lib/download'), async (importOriginal) => ({
+  ...(await importOriginal()),
   saveBlob: vi.fn(),
 }))
 
@@ -181,17 +187,80 @@ describe('Painel de detalhes do registro', () => {
     expect(await screen.findByText('Registro não encontrado')).toBeInTheDocument()
   })
 
-  it('baixa o .zip com o nome do servidor; o relatório fica "em breve"', async () => {
+  it('ancorado: mostra quando, baixa o relatório em PDF e o .zip com as provas', async () => {
     const { user } = renderRoutes(routes, `/registros/${mockRecordId(127)}`)
     const sheet = await screen.findByRole('dialog', { name: 'Registro #000127' })
 
-    expect(within(sheet).getByRole('button', { name: 'Gerar relatório' })).toBeDisabled()
-    expect(within(sheet).getByText('Relatório em breve.')).toBeInTheDocument()
-    await user.click(await within(sheet).findByRole('button', { name: 'Exportar ZIP' }))
+    expect(await within(sheet).findByText('Ancorado')).toBeInTheDocument()
+    expect(within(sheet).getByText(/as provas da ancoragem/)).toBeInTheDocument()
+    await user.click(within(sheet).getByRole('button', { name: 'Gerar relatório' }))
+    await waitFor(() =>
+      expect(saveBlob).toHaveBeenCalledWith(expect.any(Blob), 'relatorio-000127.pdf'),
+    )
 
+    await user.click(within(sheet).getByRole('button', { name: 'Exportar ZIP' }))
     await waitFor(() =>
       expect(saveBlob).toHaveBeenCalledWith(expect.any(Blob), 'registro-000127.zip'),
     )
+  })
+
+  it('ancoragem pendente: relatório desativado e aviso de que o .zip vem sem as provas', async () => {
+    const { user } = renderRoutes(routes, `/registros/${mockRecordId(MOCK_PENDING_ANCHOR_NUMBER)}`)
+    const sheet = await screen.findByRole('dialog', { name: /Registro #000126/ })
+
+    expect(await within(sheet).findByText('Pendente')).toBeInTheDocument()
+    expect(within(sheet).getByRole('button', { name: 'Gerar relatório' })).toBeDisabled()
+    expect(within(sheet).getByText(/Disponível depois da ancoragem/)).toBeInTheDocument()
+    expect(within(sheet).getByText(/não o relatório nem as provas/)).toBeInTheDocument()
+    // O .zip continua disponível antes da ancoragem.
+    await user.click(within(sheet).getByRole('button', { name: 'Exportar ZIP' }))
+    await waitFor(() => expect(saveBlob).toHaveBeenCalled())
+  })
+
+  it('o painel vê a ancoragem chegar e libera o relatório', async () => {
+    const id = mockRecordId(MOCK_PENDING_ANCHOR_NUMBER)
+    const { queryClient } = renderRoutes(routes, `/registros/${id}`)
+    const sheet = await screen.findByRole('dialog', { name: /Registro #000126/ })
+    await within(sheet).findByText('Pendente')
+
+    anchorMockRecord(id)
+    await queryClient.invalidateQueries({ queryKey: ['records', 'detail', id] })
+
+    expect(await within(sheet).findByText('Ancorado')).toBeInTheDocument()
+    expect(within(sheet).getByRole('button', { name: 'Gerar relatório' })).toBeEnabled()
+  })
+
+  it('RELATORIO_PENDENTE do backend avisa e recarrega a ancoragem', async () => {
+    server.use(
+      http.get('*/api/records/:id/report', () =>
+        HttpResponse.json(
+          { status: 409, code: 'RELATORIO_PENDENTE', message: 'Pendente.', errors: [] },
+          { status: 409 },
+        ),
+      ),
+    )
+    const info = vi.spyOn(toast, 'info')
+    const { user } = renderRoutes(routes, `/registros/${mockRecordId(127)}`)
+    const sheet = await screen.findByRole('dialog', { name: 'Registro #000127' })
+
+    await user.click(await within(sheet).findByRole('button', { name: 'Gerar relatório' }))
+
+    await waitFor(() =>
+      expect(info).toHaveBeenCalledWith('Relatório ainda não disponível', expect.anything()),
+    )
+    expect(saveBlob).not.toHaveBeenCalled()
+  })
+
+  it('relatório com integridade violada bloqueia os downloads', async () => {
+    corruptMockRecord(mockRecordId(127))
+    const { user } = renderRoutes(routes, `/registros/${mockRecordId(127)}`)
+    const sheet = await screen.findByRole('dialog', { name: 'Registro #000127' })
+
+    await user.click(await within(sheet).findByRole('button', { name: 'Gerar relatório' }))
+
+    expect(await within(sheet).findByText('Integridade violada')).toBeInTheDocument()
+    expect(within(sheet).getByRole('button', { name: 'Gerar relatório' })).toBeDisabled()
+    expect(within(sheet).getByRole('button', { name: 'Exportar ZIP' })).toBeDisabled()
   })
 
   it('integridade violada é um erro grave, sem tentar de novo', async () => {

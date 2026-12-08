@@ -1,5 +1,5 @@
 import { isAxiosError } from 'axios'
-import { CircleAlertIcon, ClockIcon, CopyIcon } from 'lucide-react'
+import { CircleAlertIcon, ClockIcon, CopyIcon, ShieldCheckIcon } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { useLocation, useNavigate, type To } from 'react-router'
 import { toast } from 'sonner'
@@ -126,6 +126,37 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   )
 }
 
+/** Carimbo do tempo externo (ADR-0005): pendente, ancorado (com o momento) ou ausente. */
+function AnchoringStatus({ record }: { record: RecordDetails }) {
+  if (record.anchoring === 'ANCORADA') {
+    return (
+      <span className="flex flex-col gap-0.5">
+        <span className="inline-flex w-fit items-center gap-1 rounded-full bg-accent px-2.5 py-0.5 text-xs font-medium text-accent-foreground">
+          <ShieldCheckIcon aria-hidden className="size-3.5" />
+          Ancorado
+        </span>
+        {record.anchoredAt && (
+          <span className="font-mono text-xs">{formatRecordTime(record.anchoredAt)}</span>
+        )}
+      </span>
+    )
+  }
+  if (record.anchoring === 'PENDENTE') {
+    return (
+      <span className="flex flex-col gap-0.5">
+        <span className="inline-flex w-fit items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-medium text-amber-900">
+          <ClockIcon aria-hidden className="size-3.5" />
+          Pendente
+        </span>
+        <span className="text-xs text-muted-foreground">
+          Aguardando o carimbo do tempo; este painel se atualiza sozinho.
+        </span>
+      </span>
+    )
+  }
+  return <span className="text-muted-foreground">—</span>
+}
+
 function RecordDetailsBody({ record }: { record: RecordDetails }) {
   const files = describeFiles(record.files)
 
@@ -181,6 +212,9 @@ function RecordDetailsBody({ record }: { record: RecordDetails }) {
           {files.breakdown && ` (${files.breakdown})`}
         </Field>
         <Field label="Usuário responsável">{record.responsible}</Field>
+        <Field label="Ancoragem">
+          <AnchoringStatus record={record} />
+        </Field>
       </dl>
 
       {record.files.length > 0 && (

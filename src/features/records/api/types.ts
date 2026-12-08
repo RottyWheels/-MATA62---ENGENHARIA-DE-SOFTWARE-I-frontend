@@ -38,6 +38,13 @@ export type RecordFile = {
   capturedAt: string
 }
 
+/**
+ * Ancoragem externa (ADR-0005): `PENDENTE` logo depois de o registro terminar, `ANCORADA` quando
+ * o carimbo do tempo e a assinatura da Veridt chegam. `null` em registro sem ancoragem (em
+ * andamento, sem arquivos ou anterior à ancoragem).
+ */
+export type RecordAnchoring = 'PENDENTE' | 'ANCORADA'
+
 export type RecordDetails = RecordSummary & {
   /** Nome de quem fez o registro. */
   responsible: string
@@ -45,6 +52,9 @@ export type RecordDetails = RecordSummary & {
   imageCount: number
   videoCount: number
   files: RecordFile[]
+  anchoring: RecordAnchoring | null
+  /** ISO 8601 (UTC); `null` antes da ancoragem. */
+  anchoredAt: string | null
 }
 
 /** Página no formato do Spring Data (`Page<T>`); `page` começa em 0. */
