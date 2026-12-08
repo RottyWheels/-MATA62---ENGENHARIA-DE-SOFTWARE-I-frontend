@@ -21,7 +21,7 @@ import {
   SelectValue,
 } from '@/shared/components/ui/select'
 import { formatCredits } from '@/shared/lib/format'
-import { CEP_MASK, CPF_MASK, PHONE_MASKS, UFS } from '@/shared/lib/validators'
+import { CEP_MASK, CPF_MASK, parseHttpUrl, PHONE_MASKS, UFS } from '@/shared/lib/validators'
 
 import {
   getCreditsModeQueryKey,
@@ -135,8 +135,11 @@ function PurchaseForm() {
         if (method === 'PIX') {
           setPixPayment(payment)
         } else if (payment.checkoutUrl) {
-          const checkout = new URL(payment.checkoutUrl, window.location.origin)
-          if (checkout.origin === window.location.origin) {
+          // Só http(s): um `javascript:` aqui seria executado pelo `location.assign`.
+          const checkout = parseHttpUrl(payment.checkoutUrl, window.location.origin)
+          if (!checkout) {
+            setFormError('O endereço de pagamento recebido é inválido. Nada foi cobrado.')
+          } else if (checkout.origin === window.location.origin) {
             // Sem provedor, o backend aponta para a própria página de status: navega sem recarregar.
             await navigate(`${checkout.pathname}${checkout.search}${checkout.hash}`)
           } else {
