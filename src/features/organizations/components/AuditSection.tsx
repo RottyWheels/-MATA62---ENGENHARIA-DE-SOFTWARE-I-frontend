@@ -28,7 +28,7 @@ const BREAK_REASON: Record<string, string> = {
 }
 
 const describeReason = (reason: string | null) =>
-  (reason && BREAK_REASON[reason]) ?? reason ?? 'motivo não informado'
+  (reason && BREAK_REASON[reason]) || reason || 'motivo não informado'
 
 /** Verificação da cadeia de hashes da auditoria e exportação em NDJSON (só administrador). */
 export function AuditSection() {

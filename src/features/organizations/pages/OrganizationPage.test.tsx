@@ -29,6 +29,7 @@ const routes = [
     children: [{ path: '/organizacao', element: <OrganizationPage /> }],
   },
   { path: '/registros', element: <p>registros</p> },
+  { path: '/login', element: <p>tela de login</p> },
 ]
 
 /** Abre a tela numa organização do demo (por padrão, o escritório que ele administra). */
@@ -119,6 +120,23 @@ describe('OrganizationPage', () => {
       ).toHaveTextContent('Consulta'),
     )
     expect(headers).toEqual([MOCK_ADMIN_OFFICE_ID])
+  })
+
+  it('mudar o próprio papel encerra a sessão e leva ao login', async () => {
+    const info = vi.spyOn(toast, 'info')
+    const { user } = await open()
+    const members = await membersList()
+
+    await user.click(within(members).getByRole('combobox', { name: 'Papel de Usuária Demo' }))
+    await user.click(await screen.findByRole('option', { name: 'Consulta' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Mudar o papel?' })
+    expect(dialog).toHaveTextContent('Sua sessão será encerrada')
+    await user.click(within(dialog).getByRole('button', { name: 'Mudar papel' }))
+
+    expect(await screen.findByText('tela de login')).toBeInTheDocument()
+    expect(info).toHaveBeenCalledWith('Sua sessão foi encerrada', {
+      description: expect.stringContaining('Consulta'),
+    })
   })
 
   it('ULTIMO_ADMINISTRADOR explica que falta outro administrador', async () => {
@@ -235,6 +253,13 @@ describe('OrganizationPage', () => {
     await user.click(await screen.findByRole('button', { name: 'Verificar integridade' }))
     expect(await screen.findByText('Cadeia quebrada')).toBeInTheDocument()
     expect(screen.getByText(/evento 42: o conteúdo do evento não confere/)).toBeInTheDocument()
+  })
+
+  it('motivo vazio da quebra vira "motivo não informado"', async () => {
+    breakMockAuditChain(MOCK_ADMIN_OFFICE_ID, 7, '')
+    const { user } = await open()
+    await user.click(await screen.findByRole('button', { name: 'Verificar integridade' }))
+    expect(await screen.findByText(/evento 7: motivo não informado/)).toBeInTheDocument()
   })
 
   it('exporta a auditoria em NDJSON com o nome do backend', async () => {

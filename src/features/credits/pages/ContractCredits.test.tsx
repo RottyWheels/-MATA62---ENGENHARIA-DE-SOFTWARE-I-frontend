@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
-import { afterEach, describe, expect, it } from 'vitest'
+import { toast } from 'sonner'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { setMockContractMode } from '@/mocks/handlers/credits'
 import { MOCK_OFFICE_ID } from '@/mocks/handlers/organizations'
@@ -112,5 +113,39 @@ describe('Créditos por contrato', () => {
 
     expect(await screen.findByRole('heading', { name: 'Compra de Créditos' })).toBeInTheDocument()
     await waitFor(() => expect(screen.queryByText('Concessões')).not.toBeInTheDocument())
+  })
+  it('falha do servidor ao sondar o modo não vira compra nem dispara toast', async () => {
+    const error = vi.spyOn(toast, 'error')
+    let fail = true
+    server.use(
+      http.get('*/api/credits/grants', () =>
+        fail ? new HttpResponse(null, { status: 503 }) : HttpResponse.json([]),
+      ),
+    )
+    await loginAsDemo()
+    const { user } = renderRoutes(routes, '/creditos')
+
+    expect(
+      await screen.findByText('Não foi possível carregar os créditos.', {}, { timeout: 6000 }),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Compra de Créditos' })).not.toBeInTheDocument()
+    expect(error).not.toHaveBeenCalled()
+
+    fail = false
+    await user.click(screen.getByRole('button', { name: 'Tentar novamente' }))
+    expect(await screen.findByText('Nenhuma concessão ainda.')).toBeInTheDocument()
+  }, 10_000)
+
+  it('403 na sondagem também é contrato: a rota existe', async () => {
+    server.use(
+      http.get('*/api/credits/grants', () =>
+        HttpResponse.json({ status: 403, code: 'PERMISSAO_NEGADA' }, { status: 403 }),
+      ),
+    )
+    await loginAsDemo()
+    renderRoutes(routes, '/creditos')
+
+    expect(await screen.findByRole('heading', { name: 'Créditos' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Compra de Créditos' })).not.toBeInTheDocument()
   })
 })

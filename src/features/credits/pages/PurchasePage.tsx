@@ -24,12 +24,12 @@ import { formatCredits } from '@/shared/lib/format'
 import { CEP_MASK, CPF_MASK, PHONE_MASKS, UFS } from '@/shared/lib/validators'
 
 import {
-  getGrantsQueryKey,
+  getCreditsModeQueryKey,
   getPackagesQueryKey,
   PAYMENT_UNAVAILABLE,
   PURCHASE_UNAVAILABLE,
   useBalance,
-  useCreditsMode,
+  useCreditsModeQuery,
   usePackages,
   usePurchase,
 } from '../api/credits'
@@ -60,8 +60,19 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
  * saldo e as concessões do administrador.
  */
 export function PurchasePage() {
-  const mode = useCreditsMode()
-  if (mode === undefined) {
+  const mode = useCreditsModeQuery()
+  if (mode.isError) {
+    return (
+      <div role="alert" className="flex flex-col items-start gap-3">
+        <p className="font-medium">Não foi possível carregar os créditos.</p>
+        <p className="text-sm text-muted-foreground">Verifique sua conexão e tente novamente.</p>
+        <Button variant="outline" onClick={() => void mode.refetch()}>
+          Tentar novamente
+        </Button>
+      </div>
+    )
+  }
+  if (mode.data === undefined) {
     return (
       <div className="space-y-4" aria-label="Carregando créditos">
         <Skeleton className="h-9 w-64" />
@@ -69,7 +80,7 @@ export function PurchasePage() {
       </div>
     )
   }
-  return mode === 'CONTRATO' ? <ContractCredits /> : <PurchaseForm />
+  return mode.data === 'CONTRATO' ? <ContractCredits /> : <PurchaseForm />
 }
 
 /**
@@ -147,7 +158,7 @@ function PurchaseForm() {
           setFormError(
             'Esta instalação não vende créditos: eles são concedidos pelo administrador.',
           )
-          void queryClient.invalidateQueries({ queryKey: getGrantsQueryKey() })
+          void queryClient.invalidateQueries({ queryKey: getCreditsModeQueryKey() })
           return
         }
         // 422: o pacote foi desativado ou não existe mais. Recarrega a lista de pacotes.

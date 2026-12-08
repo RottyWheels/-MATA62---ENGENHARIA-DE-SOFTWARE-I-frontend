@@ -32,8 +32,16 @@ type Options = {
  * exponencial até o servidor fechar com o código 4000 ou `enabled` virar `false`.
  */
 export function useCaptureSocket(captureId: string | undefined, { enabled, onEnded }: Options) {
-  const [status, setStatus] = useState<SocketStatus>('connecting')
+  // Qual conexão o estado descreve: ao trocar de captura ou desligar, nada da anterior fica.
+  const connection = captureId && enabled ? captureId : null
+  const [status, setStatus] = useState<SocketStatus>(connection ? 'connecting' : 'closed')
   const [lastFrame, setLastFrame] = useState<CaptureFrame | null>(null)
+  const [described, setDescribed] = useState(connection)
+  if (described !== connection) {
+    setDescribed(connection)
+    setStatus(connection ? 'connecting' : 'closed')
+    setLastFrame(null)
+  }
   const socketRef = useRef<WebSocket | null>(null)
   const onEndedRef = useRef(onEnded)
 
