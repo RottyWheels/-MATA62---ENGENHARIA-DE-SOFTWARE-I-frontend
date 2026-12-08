@@ -39,3 +39,10 @@ export type CreateOrganizationRequest = { name: string; type: 'ESCRITORIO' }
 
 /** A organização do convite entra na lista, sem virar a ativa. */
 export type AcceptedInvitation = { organizationId: string }
+
+/** `AuditVerificationResponse`: íntegra (`valid`) ou o primeiro elo quebrado (`seq` e `reason`). */
+export type AuditVerification = {
+  valid: boolean
+  seq: number | null
+  reason: string | null
+}

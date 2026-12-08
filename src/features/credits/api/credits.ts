@@ -1,11 +1,16 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
+import { isAxiosError } from 'axios'
+
 import { customInstance, type ErrorType } from '@/shared/api/http'
 import type { ProblemDetail } from '@/shared/api/problem-detail'
 
 import { CREDITS_ENDPOINTS } from './endpoints'
 import type {
   Balance,
+  ContractGrant,
+  ContractGrantRequest,
+  CreditsMode,
   CreditPackage,
   Payment,
   PaymentPage,
@@ -23,6 +28,9 @@ export const getPackages = (signal?: AbortSignal) =>
 
 export const getBalance = (signal?: AbortSignal) =>
   customInstance<Balance>({ url: CREDITS_ENDPOINTS.balance, method: 'GET', signal })
+
+/** 422 na compra de uma instalação por contrato: os créditos são concedidos pelo administrador. */
+export const PURCHASE_UNAVAILABLE = 'COMPRA_INDISPONIVEL'
 
 /** 503: o provedor de pagamento não respondeu e nada foi cobrado; repetir com a mesma chave tenta de novo. */
 export const PAYMENT_UNAVAILABLE = 'PAGAMENTO_INDISPONIVEL'
@@ -139,5 +147,62 @@ export function useSimulatePayment(id: string) {
   return useMutation<Payment, CreditsError, boolean>({
     mutationFn: (approved) => postPaymentSimulation(id, { approved }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: getPaymentQueryKey(id) }),
+  })
+}
+
+export const getGrants = (signal?: AbortSignal) =>
+  customInstance<ContractGrant[]>({ url: CREDITS_ENDPOINTS.grants, method: 'GET', signal })
+
+/** Exige `Idempotency-Key`: repetir a chave devolve a mesma concessão (200). */
+export const postGrant = (body: ContractGrantRequest, idempotencyKey: string) =>
+  customInstance<ContractGrant>({
+    url: CREDITS_ENDPOINTS.grants,
+    method: 'POST',
+    data: body,
+    headers: { 'Idempotency-Key': idempotencyKey },
+  })
+
+export const getGrantsQueryKey = () => ['credits', 'grants'] as const
+
+const isNotFound = (error: unknown) => isAxiosError(error) && error.response?.status === 404
+
+/**
+ * As 50 concessões mais recentes da organização ativa. Também diz o modo da instalação: a rota
+ * só existe por contrato, então 404 é uma instalação que vende créditos (sem nova tentativa).
+ */
+export function useGrants() {
+  return useQuery<ContractGrant[], CreditsError>({
+    queryKey: getGrantsQueryKey(),
+    queryFn: ({ signal }) => getGrants(signal),
+    retry: (failures, error) => !isNotFound(error) && failures < 2,
+    staleTime: 60_000,
+  })
+}
+
+/**
+ * Modo da instalação: `CONTRATO` se `GET /api/credits/grants` responde, `COMPRA` se ela não
+ * existe (404) ou falhou; `undefined` enquanto consulta.
+ */
+export function useCreditsMode(): CreditsMode | undefined {
+  const grants = useGrants()
+  if (grants.isSuccess) return 'CONTRATO'
+  if (grants.isError) return 'COMPRA'
+  return undefined
+}
+
+export function useGrantCredits() {
+  const queryClient = useQueryClient()
+  return useMutation<
+    ContractGrant,
+    CreditsError,
+    { body: ContractGrantRequest; idempotencyKey: string }
+  >({
+    mutationFn: ({ body, idempotencyKey }) => postGrant(body, idempotencyKey),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: getGrantsQueryKey() }),
+        queryClient.invalidateQueries({ queryKey: getBalanceQueryKey() }),
+      ])
+    },
   })
 }

@@ -97,3 +97,27 @@ export type PaymentPage = {
 export type PaymentSimulationRequest = {
   approved: boolean
 }
+
+/**
+ * Concessão de créditos por contrato (instalação com `PAYMENT_PROVIDER=contract`): o
+ * administrador concede uma cota interna, com justificativa.
+ */
+export type ContractGrant = {
+  id: string
+  quantity: number
+  justification: string
+  /** Administrador que concedeu. */
+  grantedBy: string
+  /** ISO 8601. */
+  createdAt: string
+}
+
+export type ContractGrantRequest = {
+  /** De 1 a 1.000.000. */
+  quantity: number
+  /** Até 500 caracteres. */
+  justification: string
+}
+
+/** `COMPRA`: créditos vendidos por pacote; `CONTRATO`: concedidos pelo administrador. */
+export type CreditsMode = 'COMPRA' | 'CONTRATO'

@@ -12,6 +12,7 @@ import { FormTextField } from '@/shared/components/form/FormTextField'
 import { PageHeader } from '@/shared/components/page/PageHeader'
 import { Button } from '@/shared/components/ui/button'
 import { Field, FieldError, FieldLabel } from '@/shared/components/ui/field'
+import { Skeleton } from '@/shared/components/ui/skeleton'
 import {
   Select,
   SelectContent,
@@ -23,13 +24,17 @@ import { formatCredits } from '@/shared/lib/format'
 import { CEP_MASK, CPF_MASK, PHONE_MASKS, UFS } from '@/shared/lib/validators'
 
 import {
+  getGrantsQueryKey,
   getPackagesQueryKey,
   PAYMENT_UNAVAILABLE,
+  PURCHASE_UNAVAILABLE,
   useBalance,
+  useCreditsMode,
   usePackages,
   usePurchase,
 } from '../api/credits'
 import type { CreditPackageId, Payment, PaymentMethod, PurchaseRequest } from '../api/types'
+import { ContractCredits } from '../components/ContractCredits'
 import { PackageCards } from '../components/PackageCards'
 import { PixDialog } from '../components/PixDialog'
 import {
@@ -51,11 +56,27 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 }
 
 /**
- * Compra de créditos (REQ 05–06, Figma "Compra Créditos"): escolha do pacote,
- * dados de faturamento e pagamento com Pix (QR Code) ou Mercado Pago.
- * Atende `/creditos` e `/creditos/checkout/:pacoteId` (pacote já escolhido).
+ * `/creditos` e `/creditos/checkout/:pacoteId`: a compra ou, numa instalação por contrato, o
+ * saldo e as concessões do administrador.
  */
 export function PurchasePage() {
+  const mode = useCreditsMode()
+  if (mode === undefined) {
+    return (
+      <div className="space-y-4" aria-label="Carregando créditos">
+        <Skeleton className="h-9 w-64" />
+        <Skeleton className="h-40 w-full" />
+      </div>
+    )
+  }
+  return mode === 'CONTRATO' ? <ContractCredits /> : <PurchaseForm />
+}
+
+/**
+ * Compra de créditos (REQ 05–06, Figma "Compra Créditos"): escolha do pacote,
+ * dados de faturamento e pagamento com Pix (QR Code) ou Mercado Pago.
+ */
+function PurchaseForm() {
   const navigate = useNavigate()
   const { pacoteId } = useParams()
   const initialPackage = PACKAGE_IDS.find((id) => id === pacoteId?.toUpperCase())
@@ -121,6 +142,14 @@ export function PurchasePage() {
           )
           return
         }
+        // 422: a instalação passou a ser por contrato. Consultar as concessões troca a tela.
+        if (getProblemDetail(error)?.code === PURCHASE_UNAVAILABLE) {
+          setFormError(
+            'Esta instalação não vende créditos: eles são concedidos pelo administrador.',
+          )
+          void queryClient.invalidateQueries({ queryKey: getGrantsQueryKey() })
+          return
+        }
         // 422: o pacote foi desativado ou não existe mais. Recarrega a lista de pacotes.
         if (getProblemDetail(error)?.code === 'PACOTE_INDISPONIVEL') {
           void queryClient.invalidateQueries({ queryKey: getPackagesQueryKey() })
@@ -180,6 +209,9 @@ export function PurchasePage() {
           />
           {packages.isError && (
             <FormError message="Não foi possível carregar os pacotes. Recarregue a página." />
+          )}
+          {packages.data?.length === 0 && (
+            <p className="text-sm text-muted-foreground">Nenhum pacote à venda no momento.</p>
           )}
         </Section>
 

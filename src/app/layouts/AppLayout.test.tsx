@@ -3,6 +3,7 @@ import { toast } from 'sonner'
 import { describe, expect, it, vi } from 'vitest'
 
 import { getBalanceQueryKey } from '@/features/credits'
+import { setMockContractMode } from '@/mocks/handlers/credits'
 import { TAB_SYNC_CHANNEL } from '@/features/organizations'
 import {
   MOCK_DEMO_PERSONAL_ID,
@@ -68,6 +69,19 @@ describe('AppLayout: organização ativa', () => {
     expect(trigger).toHaveTextContent('Pessoal · Administrador')
     expect(navLink('Novo Registro')).toBeInTheDocument()
     expect(navLink('Comprar Créditos')).toBeInTheDocument()
+  })
+
+  it('por contrato, o item de créditos vira "Créditos" e aparece para quem consulta', async () => {
+    setMockContractMode(true)
+    await loginAsDemo()
+    await http.put('/organizations/active', { organizationId: MOCK_OFFICE_ID })
+    renderRoutes(routes, '/perfil')
+
+    expect(await screen.findByRole('link', { name: 'Créditos' })).toHaveAttribute(
+      'href',
+      '/creditos',
+    )
+    expect(navLink('Comprar Créditos')).not.toBeInTheDocument()
   })
 
   it('ao trocar, descarta o cache e consulta tudo na nova organização', async () => {
