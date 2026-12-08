@@ -113,6 +113,20 @@ describe('PaymentStatusPage', () => {
     )
   })
 
+  it('checkoutUrl com esquema perigoso não vira link', async () => {
+    mockPayment({
+      ...base,
+      status: 'PENDENTE',
+      decidedAt: undefined,
+      expiresAt: '2026-11-11T10:00:00Z',
+      checkoutUrl: 'javascript:alert(1)',
+    })
+    renderRoutes(routes, '/creditos/pagamento/pg-9')
+
+    expect(await screen.findByText('Pagar até')).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Continuar pagamento' })).not.toBeInTheDocument()
+  })
+
   it('cartão pendente sem provedor (checkout na própria página): sem "Continuar pagamento"', async () => {
     mockPayment({
       ...base,

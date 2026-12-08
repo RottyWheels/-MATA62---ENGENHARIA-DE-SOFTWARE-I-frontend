@@ -27,7 +27,14 @@ const methodLabel = (method: string) =>
 /** O checkout do Mercado Pago é outro site; sem provedor, o backend aponta para esta própria página. */
 function externalCheckout(checkoutUrl: string | undefined) {
   if (!checkoutUrl) return undefined
-  const url = new URL(checkoutUrl, window.location.origin)
+  let url: URL
+  try {
+    url = new URL(checkoutUrl, window.location.origin)
+  } catch {
+    return undefined
+  }
+  // Só http(s) vira link: esquemas como `javascript:`/`data:` têm origin "null" e não podem ser clicáveis.
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return undefined
   return url.origin === window.location.origin ? undefined : url.href
 }
 
