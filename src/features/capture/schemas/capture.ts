@@ -1,18 +1,17 @@
 import { z } from 'zod'
 
 import type { CreateCaptureRequest } from '../api/types'
+import { parseHttpUrl } from '@/shared/lib/validators'
+
 import { CAPTURE_TYPES } from '../types'
 
 export const CAPTURE_TITLE_MAX_LENGTH = 150
 export const CAPTURE_URL_MAX_LENGTH = 2048
 
-function isHttpUrl(value: string) {
-  try {
-    const url = new URL(value)
-    return (url.protocol === 'http:' || url.protocol === 'https:') && url.hostname.includes('.')
-  } catch {
-    return false
-  }
+/** Além do esquema http(s), a captura exige um host com ponto (rejeita `http://localhost` etc.). */
+function isCaptureUrl(value: string) {
+  const url = parseHttpUrl(value)
+  return !!url && url.hostname.includes('.')
 }
 
 export const newCaptureSchema = z.object({
@@ -30,7 +29,7 @@ export const newCaptureSchema = z.object({
     .trim()
     .min(1, 'Informe o endereço do site.')
     .max(CAPTURE_URL_MAX_LENGTH, 'O endereço é longo demais.')
-    .refine(isHttpUrl, 'Informe o endereço completo, começando com http:// ou https://.'),
+    .refine(isCaptureUrl, 'Informe o endereço completo, começando com http:// ou https://.'),
 })
 
 export type NewCaptureFormValues = z.infer<typeof newCaptureSchema>
