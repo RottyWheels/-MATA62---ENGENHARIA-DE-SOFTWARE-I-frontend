@@ -91,6 +91,13 @@ export const routes: RouteObject[] = [
                 }),
               },
               {
+                path: 'creditos/historico',
+                lazy: async () => ({
+                  Component: (await import('@/features/credits/pages/PaymentsHistoryPage'))
+                    .PaymentsHistoryPage,
+                }),
+              },
+              {
                 path: 'creditos/checkout/:pacoteId',
                 lazy: async () => ({
                   Component: (await import('@/features/credits/pages/PurchasePage')).PurchasePage,

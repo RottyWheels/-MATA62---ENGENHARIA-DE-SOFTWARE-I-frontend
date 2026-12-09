@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
 
+import { pageNumbers } from '@/shared/lib/pagination'
+
 import { describeFiles, formatUtc } from './details'
 import { hasActiveFilters, readFilters, toRecordsQuery, writeFilters } from './filters'
-import { pageNumbers } from './pagination'
 
 describe('filtros da lista', () => {
   it('lê a URL e ignora valores inválidos', () => {
