@@ -6,13 +6,14 @@ import type {
   Payment,
   PaymentPage,
   PaymentSimulationRequest,
+  PaymentStatus,
   PurchaseRequest,
 } from '@/features/credits'
 import type { ProblemDetail } from '@/shared/api/problem-detail'
 import { isValidCpf, isValidUf, onlyDigits } from '@/shared/lib/validators'
 
 import { problem } from '../utils'
-import { addCredits, authorize, getBalance } from './organizations'
+import { addCredits, authorize, getBalance, MOCK_DEMO_PERSONAL_ID } from './organizations'
 
 /**
  * Backend de créditos em memória, imitando o módulo `credits` do backend (branch
@@ -95,6 +96,44 @@ export function resetCreditsMock() {
   unavailableAttempts = 0
   contractMode = defaultContractMode()
   grants.length = 0
+  if (!contractMode) seedDemoPayments()
+}
+
+/**
+ * Algumas compras já concluídas da organização ativa do demo, para o "Histórico de Compras" ter
+ * conteúdo no `pnpm dev` (não mexe no saldo: são o passado, já contabilizado).
+ */
+function seedDemoPayments() {
+  const DAY = 24 * 60 * 60_000
+  const seed: Array<{
+    pkg: (typeof MOCK_PACKAGES)[number]
+    method: Payment['method']
+    status: PaymentStatus
+    daysAgo: number
+  }> = [
+    { pkg: MOCK_PACKAGES[2]!, method: 'MERCADO_PAGO', status: 'APROVADO', daysAgo: 1 },
+    { pkg: MOCK_PACKAGES[1]!, method: 'PIX', status: 'APROVADO', daysAgo: 8 },
+    { pkg: MOCK_PACKAGES[0]!, method: 'PIX', status: 'RECUSADO', daysAgo: 15 },
+    { pkg: MOCK_PACKAGES[1]!, method: 'MERCADO_PAGO', status: 'EXPIRADO', daysAgo: 23 },
+  ]
+  seed.forEach(({ pkg, method, status, daysAgo }, i) => {
+    // IDs próprios (900+), fora da sequência das compras criadas, que os testes esperam começar em 1.
+    const id = mockPaymentId(900 + i)
+    const createdAt = new Date(Date.now() - daysAgo * DAY).toISOString()
+    payments.set(id, {
+      id,
+      organizationId: MOCK_DEMO_PERSONAL_ID,
+      idempotencyKey: `seed-${id}`,
+      packageId: pkg.id,
+      packageName: pkg.name,
+      method,
+      status,
+      amount: pkg.price,
+      credits: pkg.credits,
+      createdAt,
+      decidedAt: status === 'PENDENTE' ? undefined : createdAt,
+    })
+  })
 }
 
 /** Aprova ou recusa um pedido pendente, como `PaymentConfirmationService` (repetir não faz nada). */

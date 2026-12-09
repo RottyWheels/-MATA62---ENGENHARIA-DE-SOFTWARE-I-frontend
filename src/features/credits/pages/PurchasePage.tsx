@@ -2,7 +2,7 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Controller, useForm } from 'react-hook-form'
-import { useNavigate, useParams } from 'react-router'
+import { Link, useNavigate, useParams } from 'react-router'
 
 import { useMe } from '@/features/auth'
 import { usePermission } from '@/features/organizations'
@@ -195,6 +195,11 @@ function PurchaseForm() {
       <PageHeader
         title="Compra de Créditos"
         description={`Saldo de créditos da organização ativa: ${formatCredits(balance.data?.balance)}`}
+        actions={
+          <Button asChild variant="outline">
+            <Link to="/creditos/historico">Histórico de compras</Link>
+          </Button>
+        }
       />
 
       <form noValidate onSubmit={(event) => event.preventDefault()} className="space-y-8">

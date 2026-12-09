@@ -1,7 +1,6 @@
 import { Button } from '@/shared/components/ui/button'
 import { formatNumber } from '@/shared/lib/format'
-
-import { pageNumbers } from '../lib/pagination'
+import { pageNumbers } from '@/shared/lib/pagination'
 
 type Props = {
   /** Página atual, começando em 1. */
@@ -10,14 +9,18 @@ type Props = {
   pageSize: number
   totalElements: number
   onPageChange: (page: number) => void
+  /** Como chamar cada item no resumo ("Mostrando 1–10 de 42 …"), no singular e no plural. */
+  itemLabel?: { one: string; other: string }
 }
 
-export function RecordsPagination({
+/** Rodapé de paginação (resumo + páginas) reutilizado pelas listas (registros, compras, …). */
+export function Pagination({
   page,
   totalPages,
   pageSize,
   totalElements,
   onPageChange,
+  itemLabel = { one: 'registro', other: 'registros' },
 }: Props) {
   if (totalElements === 0) return null
   const first = (page - 1) * pageSize + 1
@@ -30,7 +33,7 @@ export function RecordsPagination({
     >
       <p aria-live="polite">
         Mostrando {formatNumber(first)}–{formatNumber(last)} de {formatNumber(totalElements)}{' '}
-        {totalElements === 1 ? 'registro' : 'registros'}
+        {totalElements === 1 ? itemLabel.one : itemLabel.other}
       </p>
       {totalPages > 1 && (
         <div className="flex flex-wrap items-center gap-1">

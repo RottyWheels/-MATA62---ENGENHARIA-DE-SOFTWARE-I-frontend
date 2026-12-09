@@ -3,6 +3,7 @@ import { useCallback, useMemo } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router'
 
 import { usePermission } from '@/features/organizations'
+import { Pagination } from '@/shared/components/Pagination'
 import { PageHeader } from '@/shared/components/page/PageHeader'
 import { Alert, AlertDescription, AlertTitle } from '@/shared/components/ui/alert'
 import { Button } from '@/shared/components/ui/button'
@@ -10,7 +11,6 @@ import { Button } from '@/shared/components/ui/button'
 import { useRecords } from '../api/records'
 import { RecordDetailsSheet } from '../components/RecordDetailsSheet'
 import { RecordsFilters } from '../components/RecordsFilters'
-import { RecordsPagination } from '../components/RecordsPagination'
 import { RecordsTable } from '../components/RecordsTable'
 import {
   hasActiveFilters,
@@ -127,7 +127,7 @@ export function RecordsPage() {
             />
           </div>
           {page && (
-            <RecordsPagination
+            <Pagination
               // A página dos dados recebidos, não a da URL: enquanto a próxima
               // carrega, o rodapé continua descrevendo as linhas na tela.
               page={page.page + 1}
