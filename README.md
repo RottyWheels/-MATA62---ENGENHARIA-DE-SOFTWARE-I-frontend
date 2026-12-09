@@ -6,7 +6,7 @@ Este repositório contém **a base do frontend**: ambiente, ferramentas e infrae
 
 Requisitos, ADRs e táticas arquiteturais estão em [`iuryyxd/MATA62-Veridt`](https://github.com/iuryyxd/MATA62-Veridt). As telas finais vêm do [Figma do Veridt](https://www.figma.com/design/D4vDhuk1DBAJY9knexl7Hs/Veridt?node-id=0-1); o tema foi centralizado em `src/index.css` para facilitar a troca.
 
-> **Estado atual:** ambiente configurado, rotas e layouts prontos e o fluxo de autenticação (cadastro, login, recuperação e redefinição de senha, logout) ligado ao backend real (branch `desenv`, ver [Integração com o backend](#integração-com-o-backend)) e também aos mocks. O visual segue o Figma (cor `#0F7C69`, telas públicas divididas e barra lateral verde). A compra de créditos (pacotes, faturamento, Pix e Mercado Pago) e a lista dos registros (filtros, detalhes com os hashes, relatório e download) funcionam contra os mocks. Na captura, o formulário de Novo Registro (com custo e saldo) abre o navegador remoto simulado (abrindo, site fora do ar e pronto), com captura de tela, gravação com cronômetro, conclusão (diálogo com o número do registro e "Ver registro"), falha ("Tentar novamente") e cancelamento (ver [Rotas](#rotas) e o [planejamento](docs/planejamento/telas-captura-e-registros.md)).
+> **Estado atual:** ambiente configurado, rotas e layouts prontos e o fluxo de autenticação (cadastro, login, recuperação e redefinição de senha, logout) ligado ao backend real (branch `desenv`, ver [Integração com o backend](#integração-com-o-backend)) e também aos mocks. O visual segue o Figma (cor `#0F7C69`, telas públicas divididas e barra lateral verde). A compra de créditos (pacotes, faturamento, Pix e Mercado Pago), o histórico de compras e a lista dos registros (filtros, detalhes com os hashes, relatório e download) funcionam contra os mocks. Na captura, o formulário de Novo Registro (com custo e saldo) abre o navegador remoto simulado (abrindo, site fora do ar e pronto), com captura de tela, gravação com cronômetro, conclusão (diálogo com o número do registro e "Ver registro"), falha ("Tentar novamente") e cancelamento (ver [Rotas](#rotas) e o [planejamento](docs/planejamento/telas-captura-e-registros.md)).
 >
 > O que foi entregue em cada sprint está em [`docs/sprints/`](docs/sprints/): [Sprint 1](docs/sprints/sprint-1.md), [Sprint 2](docs/sprints/sprint-2.md).
 
@@ -58,6 +58,8 @@ Segue o Figma "Compra Créditos" numa única tela (`PurchasePage`), em vez das t
 
 7. **Créditos por contrato** (instalação dedicada, `PAYMENT_PROVIDER=contract`): a organização não compra; o administrador concede uma cota interna. O app descobre o modo por `GET /api/credits/grants`, rota que só existe por contrato: 200 é contrato, 404 é uma instalação que vende créditos (sem nova tentativa nem aviso). Por contrato, `/creditos` mostra o saldo e as 50 concessões mais recentes (quantidade, justificativa, data e "concedida por você"), e o administrador vê "Conceder créditos" (quantidade de 1 a 1.000.000 e justificativa de até 500 caracteres, com `Idempotency-Key` como na compra). O item do menu vira "Créditos" e aparece para quem consulta os créditos. Se uma compra receber 422 `COMPRA_INDISPONIVEL`, o modo é consultado de novo e a tela troca; uma lista de pacotes vazia mostra "Nenhum pacote à venda no momento."
 
+8. **Histórico de compras** (`/creditos/historico`): lista os pedidos da organização ativa por `GET /api/credits/payments?page=&size=` (data, pacote, método, créditos, valor e status), do mais recente para o mais antigo, com paginação na URL (`?pagina=`) e estados de carregando, vazio e erro com nova tentativa. O link "Histórico de compras" fica no cabeçalho da tela de compra. Por contrato, o fluxo é o de concessões, não de compras.
+
 ### Contrato de créditos (backend, branch `feature/credits`)
 
 | Método | Caminho                                 | Corpo                                             | Resposta                                                                                                                  |
@@ -66,7 +68,7 @@ Segue o Figma "Compra Créditos" numa única tela (`PurchasePage`), em vez das t
 | `GET`  | `/api/credits/balance`                  | —                                                 | 200 `{ balance }`                                                                                                         |
 | `POST` | `/api/credits/purchases`                | `PurchaseRequest` + `Idempotency-Key`             | 201 `Payment` (200 ao repetir a chave) / 400 `DADOS_INVALIDOS` / 422 `PACOTE_INDISPONIVEL` / 503 `PAGAMENTO_INDISPONIVEL` |
 | `GET`  | `/api/credits/payments/{id}`            | —                                                 | 200 `Payment` / 404 `PAGAMENTO_NAO_ENCONTRADO`                                                                            |
-| `GET`  | `/api/credits/payments?page=&size=`     | —                                                 | 200 `{ items, page, size, totalElements, totalPages }` (ainda sem tela)                                                   |
+| `GET`  | `/api/credits/payments?page=&size=`     | —                                                 | 200 `{ items, page, size, totalElements, totalPages }` (tela em `/creditos/historico`)                                    |
 | `POST` | `/api/credits/payments/{id}/simulation` | `{ approved }`                                    | 200 `Payment` (só com `PAYMENT_SIMULATION_ENABLED=true`)                                                                  |
 | `GET`  | `/api/credits/grants`                   | —                                                 | 200 `ContractGrant[]` (só por contrato; nas outras instalações, 404)                                                      |
 | `POST` | `/api/credits/grants`                   | `{ quantity, justification }` + `Idempotency-Key` | 201 `ContractGrant` (200 ao repetir a chave) / 400                                                                        |
@@ -259,6 +261,7 @@ Para a confirmação de e-mail, use a branch `feature/email-confirmation` do bac
 | `/creditos`                        | Compra: pacotes, faturamento e pagamento           | autenticada | pronta (mocks)                 |
 | `/creditos/checkout/:pacoteId`     | A mesma tela, com o pacote já escolhido            | autenticada | pronta (mocks)                 |
 | `/creditos/pagamento/:pagamentoId` | Status do pagamento (retorno do Mercado Pago, Pix) | autenticada | pronta (mocks)                 |
+| `/creditos/historico`              | Histórico de compras (pacote, valor e status)      | autenticada | pronta (mocks)                 |
 | `/capturas/nova`                   | Novo registro: título, URL, custo e saldo          | autenticada | pronta (mocks)                 |
 | `/capturas/:id/sessao`             | Navegador remoto ao vivo                           | autenticada | abrindo, erro e pronto (mocks) |
 | `/registros`                       | Lista: busca, filtros e paginação na URL           | autenticada | pronta (mocks)                 |
@@ -318,7 +321,7 @@ pnpm e2e
 
 Para o E2E contra o backend real (cadastro → link de confirmação lido no Mailpit → login → Pix → "Simular aprovação" → status aprovado → saldo sobe → e-mail "Compra de créditos confirmada"), suba o backend da branch `feature/credits` com `docker compose up --build` e rode `pnpm e2e:real`. Ele cria contas e pedidos de verdade no banco de desenvolvimento. `e2e/real-backend/organization.real.spec.ts` cria um escritório pelo seletor, convida uma pessoa sem conta e outra com conta, cadastra a primeira e faz a segunda aceitar pelos links do Mailpit, muda um papel e remove um membro (a sessão da pessoa removida cai). `e2e/real-backend/audit.real.spec.ts` verifica a cadeia de auditoria e confere a exportação NDJSON. `e2e/real-backend/contract-credits.real.spec.ts` fica desligado: só roda com `E2E_CREDITS_CONTRACT=true` contra uma instalação dedicada (o backend recusa `PAYMENT_PROVIDER=contract` no modo compartilhado, e o dedicado exige banco próprio, assinatura `REMOTE` e TSA RFC 3161). `e2e/real-backend/capture.real.spec.ts` compra créditos, faz uma captura de tela de `https://example.com/` (cobra 1 crédito, espera "Ancorado" e baixa o PDF e o ZIP) e uma gravação (cobra 2 créditos, clica, rola e para). Para ele, o backend precisa aceitar a origem do front no WebSocket: suba com `CAPTURE_ALLOWED_ORIGINS="http://localhost:3000,http://localhost:5174"` e com o `.env` atualizado a partir do `.env.example` (sem `APP_DB_PASSWORD`, o backend reinicia em loop).
 
-- **Vitest** (`jsdom`): setup em `src/test/setup.ts` com `@testing-library/jest-dom` e o servidor MSW (`onUnhandledFrame: 'error'`). Cobre os validadores (CPF, CEP, telefone, OAB/UF), a formatação, o `applyProblemDetailToForm`, o interceptor HTTP, o formulário de cadastro (a OAB só aparece e só é exigida para advogado; o formato `número/UF`; várias inscrições com tipo, repetidas, duas principais e remoção; a política de senha; o corpo enviado à API; erros de campo e conflitos 409 do backend), a redefinição de senha pelo link do e-mail, a confirmação de e-mail (os estados de `/confirmar-email`, um POST só no StrictMode, o token fora da URL, o 403 no login e o bloqueio de 60 s do reenvio), o login (incluindo o bloqueio de _open redirect_), o `RequireAuth`, a captura (contrato contra os mocks, `useCaptureSocket` com o WebSocket simulado, o formulário de Novo Registro com custo, saldo, 402 e erros do backend), os registros (API, lista, filtros, paginação, painel, relatório e download) e a compra de créditos (schema de faturamento, pacote pré-escolhido pela URL, Pix fictício com `Idempotency-Key` e aprovação, a mesma chave devolvendo o pedido com 200, chave nova quando o pedido muda, Mercado Pago, 400 `billing.*` e 422 `PACOTE_INDISPONIVEL`, o saldo em `/api/credits/balance`, a tela de status com os status em português, um status desconhecido sem quebrar a página e "Simular pagamento" só com a variável ligada). Como o jsdom não implementa `ResizeObserver` nem as APIs de ponteiro usadas pelo Radix, o setup define stubs mínimos.
+- **Vitest** (`jsdom`): setup em `src/test/setup.ts` com `@testing-library/jest-dom` e o servidor MSW (`onUnhandledFrame: 'error'`). Cobre os validadores (CPF, CEP, telefone, OAB/UF), a formatação, o `applyProblemDetailToForm`, o interceptor HTTP, o formulário de cadastro (a OAB só aparece e só é exigida para advogado; o formato `número/UF`; várias inscrições com tipo, repetidas, duas principais e remoção; a política de senha; o corpo enviado à API; erros de campo e conflitos 409 do backend), a redefinição de senha pelo link do e-mail, a confirmação de e-mail (os estados de `/confirmar-email`, um POST só no StrictMode, o token fora da URL, o 403 no login e o bloqueio de 60 s do reenvio), o login (incluindo o bloqueio de _open redirect_), o `RequireAuth`, a captura (contrato contra os mocks, `useCaptureSocket` com o WebSocket simulado, o formulário de Novo Registro com custo, saldo, 402 e erros do backend), os registros (API, lista, filtros, paginação, painel, relatório e download) e a compra de créditos (schema de faturamento, pacote pré-escolhido pela URL, Pix fictício com `Idempotency-Key` e aprovação, a mesma chave devolvendo o pedido com 200, chave nova quando o pedido muda, Mercado Pago, 400 `billing.*` e 422 `PACOTE_INDISPONIVEL`, o saldo em `/api/credits/balance`, a tela de status com os status em português, um status desconhecido sem quebrar a página e "Simular pagamento" só com a variável ligada) e o histórico de compras (lista ordenada, estado vazio e erro com nova tentativa). Como o jsdom não implementa `ResizeObserver` nem as APIs de ponteiro usadas pelo Radix, o setup define stubs mínimos.
 - **Playwright** (sobe o app com `VITE_ENABLE_MOCKS=true`): `e2e/smoke.spec.ts` testa rota protegida sem sessão → login com `redirect`, e cadastrar → "Confirme seu e-mail" → abrir o link → entrar → layout autenticado (com o saldo e o storage vazio) → sair; `e2e/credits.spec.ts` compra o pacote Médio com Pix, usa "Simular aprovação" e confere o saldo atualizado; `e2e/capture.spec.ts` faz um registro do começo ao fim (novo registro → site aberto → captura de tela → gravação → concluir → diálogo → painel do registro → lista) e o caso do site fora do ar (nada cobrado, volta ao formulário preenchido); `e2e/mobile.spec.ts` percorre login, lista, detalhes, novo registro, sessão e compra em 375 px e falha se alguma tela rolar para o lado; `e2e/email-confirmation.spec.ts` cobre o 403 no login com o reenvio, o link de confirmação (um POST só) e o link inválido pelo teclado, e confere as telas em 375 px; `e2e/keyboard.spec.ts` abre o painel de detalhes com Enter e confere que o foco entra no painel e volta para o link ao fechar.
 
 ## Docker
@@ -391,7 +394,7 @@ src/
     credits/              # módulo credits (REQ 05–07)
       api/                # endpoints.ts, types.ts, credits.ts (hooks, polling do pagamento)
       components/         # PackageCards, PixDialog, PixDetails, PaymentStatusBadge
-      pages/              # PurchasePage, PaymentStatusPage (+ testes)
+      pages/              # PurchasePage, PaymentStatusPage, PaymentsHistoryPage (+ testes)
       schemas/            # faturamento (Zod)
     capture/              # módulo capture (REQ 08–11)
       api/                # endpoints.ts, types.ts, capture.ts (preço, sessão, captura de tela, gravação)
@@ -402,8 +405,8 @@ src/
       types.ts            # protocolo do WebSocket
     records/              # módulo records (REQ 12–15)
       api/                # endpoints.ts, types.ts, records.ts (hooks, consulta do registro em processamento)
-      components/         # RecordsTable, RecordsFilters, RecordsPagination, RecordDetailsSheet, RecordReportDialog
-      lib/                # filtros na URL, status, paginação, formatação dos detalhes
+      components/         # RecordsTable, RecordsFilters, RecordDetailsSheet, RecordReportDialog
+      lib/                # filtros na URL, status, formatação dos detalhes
       pages/              # RecordsPage (lista + painel)
   shared/
     api/
@@ -415,10 +418,12 @@ src/
       ui/                 # componentes shadcn/ui
       form/               # FormTextField, MaskedInput (react-imask), PasswordInput, FormError
       page/               # PageHeader, PagePlaceholder
+      Pagination.tsx      # paginação compartilhada (resumo + páginas), usada pelas listas
       theme/              # ThemeProvider (classe `dark` no <html>)
     lib/
       utils.ts            # cn()
       format.ts           # data, moeda (BRL), tamanho de arquivo
+      pagination.ts       # pageNumbers() (números de página com reticências)
       validators/         # cpf, cep, phone, oab, uf (+ testes)
   mocks/
     browser.ts            # setupWorker
@@ -480,7 +485,7 @@ Já resolvidas no `desenv`: prefixo `/api`, CSRF para SPA (`csrf.spa()` + `GET /
 ## Próximos passos
 
 - Abrir o PR do `GET /api/me` no backend e, quando houver OpenAPI, trocar `features/auth/api/` pelo cliente gerado pelo orval.
-- Créditos: tela de histórico de compras com `GET /api/credits/payments` e, se o time quiser, preencher o endereço pelo CEP (via backend, para não abrir o `connect-src` da CSP).
+- Créditos: se o time quiser, preencher o endereço de faturamento pelo CEP (via backend, para não abrir o `connect-src` da CSP). A tela de histórico de compras (`GET /api/credits/payments`) já existe em `/creditos/historico`.
 - Captura (REQ 09–11): a sessão ao vivo na mesma página do formulário, gravação, capturas de tela, conclusão e falha (tasks C3 a C5 do planejamento).
 - Registros: ligar ao backend quando o módulo `records` existir.
 - Conferir os tokens de `src/index.css` com as variáveis do Figma quando houver acesso de edição.
