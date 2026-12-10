@@ -151,14 +151,10 @@ function ScreenshotInProgress({ capture }: { capture: Capture }) {
 
 /** Vídeo: a página ao vivo, "Parar gravação", partes salvas e créditos gastos. */
 function LiveRecording({ capture }: { capture: Capture }) {
-  const refresh = useRefreshEndedCapture(capture.id)
-  const socket = useCaptureSocket(capture.id, { enabled: true, onEnded: () => void refresh() })
   const stop = useStopCapture(capture.id)
   const [stopRequested, setStopRequested] = useState(false)
 
   const recording = capture.state === 'EM_ANDAMENTO'
-  const connected = socket.status === 'open'
-  const reconnecting = recording && !connected && socket.lastFrame !== null
   const spent = Math.max(0, capture.creditsDebited - capture.creditsRefunded)
   const stopping = stop.isPending || stopRequested
 
@@ -202,6 +198,33 @@ function LiveRecording({ capture }: { capture: Capture }) {
         </p>
       </div>
 
+      <LiveBrowser capture={capture} recording={recording} stopping={stopping} />
+    </>
+  )
+}
+
+/**
+ * Isola o quadro ao vivo: só este componente assina o WebSocket, então os quadros que
+ * chegam a cada fração de segundo não re-renderizam a barra ("Parar gravação", partes,
+ * créditos, cronômetro) acima — ela só muda quando a captura é consultada.
+ */
+function LiveBrowser({
+  capture,
+  recording,
+  stopping,
+}: {
+  capture: Capture
+  recording: boolean
+  stopping: boolean
+}) {
+  const refresh = useRefreshEndedCapture(capture.id)
+  const socket = useCaptureSocket(capture.id, { enabled: true, onEnded: () => void refresh() })
+
+  const connected = socket.status === 'open'
+  const reconnecting = recording && !connected && socket.lastFrame !== null
+
+  return (
+    <>
       {reconnecting && (
         <Alert>
           <WifiOffIcon />
