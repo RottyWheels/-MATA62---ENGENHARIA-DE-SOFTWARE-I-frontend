@@ -1,5 +1,5 @@
 import { createColumnHelper, tableFeatures, useTable } from '@tanstack/react-table'
-import type { ReactNode } from 'react'
+import { useMemo, type ReactNode } from 'react'
 import { Link } from 'react-router'
 
 import { Skeleton } from '@/shared/components/ui/skeleton'
@@ -39,49 +39,57 @@ type Props = {
 
 /** Lista de registros (REQ 12). Colunas do Figma, mais o título. */
 export function RecordsTable({ data, loading = false, empty, search = '' }: Props) {
-  const columns = column.columns([
-    column.accessor('title', {
-      header: 'Título',
-      cell: (info) => (
-        <div className="flex min-w-48 flex-col gap-0.5">
-          <span className="font-medium">{info.getValue()}</span>
-          <span className="font-mono text-xs text-muted-foreground">
-            {hostOf(info.row.original.url)}
-          </span>
-        </div>
-      ),
-    }),
-    column.accessor('status', {
-      header: 'Status',
-      cell: (info) => <RecordStatusBadge status={info.getValue()} />,
-    }),
-    column.accessor('startedAt', {
-      header: 'Data/hora início',
-      cell: (info) => <span className="whitespace-nowrap">{formatDateTime(info.getValue())}</span>,
-    }),
-    column.accessor('finishedAt', {
-      header: 'Data/hora fim',
-      cell: (info) => {
-        const value = info.getValue()
-        return <span className="whitespace-nowrap">{value ? formatDateTime(value) : '—'}</span>
-      },
-    }),
-    column.display({
-      id: 'acoes',
-      header: 'Ações',
-      cell: (info) => (
-        <Link
-          to={{ pathname: `/registros/${info.row.original.id}`, search }}
-          state={{ fromList: true }}
-          data-record-link={info.row.original.id}
-          className="font-medium whitespace-nowrap text-primary underline underline-offset-4"
-        >
-          Ver detalhes
-          <span className="sr-only"> de {info.row.original.title}</span>
-        </Link>
-      ),
-    }),
-  ])
+  // Só o link de detalhes depende de `search`; sem memo, trocar os dados ou o estado
+  // da página reconstruiria todas as colunas à toa.
+  const columns = useMemo(
+    () =>
+      column.columns([
+        column.accessor('title', {
+          header: 'Título',
+          cell: (info) => (
+            <div className="flex min-w-48 flex-col gap-0.5">
+              <span className="font-medium">{info.getValue()}</span>
+              <span className="font-mono text-xs text-muted-foreground">
+                {hostOf(info.row.original.url)}
+              </span>
+            </div>
+          ),
+        }),
+        column.accessor('status', {
+          header: 'Status',
+          cell: (info) => <RecordStatusBadge status={info.getValue()} />,
+        }),
+        column.accessor('startedAt', {
+          header: 'Data/hora início',
+          cell: (info) => (
+            <span className="whitespace-nowrap">{formatDateTime(info.getValue())}</span>
+          ),
+        }),
+        column.accessor('finishedAt', {
+          header: 'Data/hora fim',
+          cell: (info) => {
+            const value = info.getValue()
+            return <span className="whitespace-nowrap">{value ? formatDateTime(value) : '—'}</span>
+          },
+        }),
+        column.display({
+          id: 'acoes',
+          header: 'Ações',
+          cell: (info) => (
+            <Link
+              to={{ pathname: `/registros/${info.row.original.id}`, search }}
+              state={{ fromList: true }}
+              data-record-link={info.row.original.id}
+              className="font-medium whitespace-nowrap text-primary underline underline-offset-4"
+            >
+              Ver detalhes
+              <span className="sr-only"> de {info.row.original.title}</span>
+            </Link>
+          ),
+        }),
+      ]),
+    [search],
+  )
   const table = useTable({ features, columns, data })
 
   return (
