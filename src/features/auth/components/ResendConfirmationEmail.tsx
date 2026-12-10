@@ -2,7 +2,11 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { useEffect, useState } from 'react'
 import { useForm } from 'react-hook-form'
 
-import { applyProblemDetailToForm } from '@/shared/api/problem-detail'
+import {
+  applyProblemDetailToForm,
+  isTooManyRequests,
+  tooManyRequestsMessage,
+} from '@/shared/api/problem-detail'
 import { FormError } from '@/shared/components/form/FormError'
 import { FormTextField } from '@/shared/components/form/FormTextField'
 import { Button } from '@/shared/components/ui/button'
@@ -71,7 +75,12 @@ export function ResendConfirmationEmail({
       cooldown.start()
       setSentCount((count) => count + 1)
     } catch (error) {
-      setFormError(applyProblemDetailToForm(error, form.setError))
+      // 429: limite de reenvios atingido; mostra quanto esperar e não inicia o cooldown local.
+      setFormError(
+        isTooManyRequests(error)
+          ? tooManyRequestsMessage(error)
+          : applyProblemDetailToForm(error, form.setError),
+      )
     }
   })
 

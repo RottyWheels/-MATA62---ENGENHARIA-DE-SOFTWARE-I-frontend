@@ -28,6 +28,32 @@ describe('LoginPage', () => {
     expect(await screen.findByText('E-mail ou senha inválidos.')).toBeInTheDocument()
   })
 
+  it('mostra o aviso de limite de tentativas no 429, com o tempo de espera', async () => {
+    server.use(
+      http.post(
+        '*/api/auth/login',
+        () =>
+          new HttpResponse(
+            JSON.stringify({
+              status: 429,
+              code: 'MUITAS_TENTATIVAS',
+              message: 'Muitas tentativas.',
+            }),
+            { status: 429, headers: { 'Retry-After': '120', 'Content-Type': 'application/json' } },
+          ),
+      ),
+    )
+    const { user } = renderRoutes(routes, '/login')
+
+    await user.type(await screen.findByLabelText('E-mail'), DEMO_USER.email)
+    await user.type(screen.getByLabelText('Senha'), DEMO_USER.password)
+    await user.click(screen.getByRole('button', { name: 'Entrar' }))
+
+    expect(
+      await screen.findByText('Muitas tentativas. Tente de novo em cerca de 2 minutos.'),
+    ).toBeInTheDocument()
+  })
+
   it('entra e segue o ?redirect=', async () => {
     const { user } = renderRoutes(routes, '/login?redirect=%2Fcreditos')
 
