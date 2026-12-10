@@ -68,6 +68,36 @@ export function getErrorMessage(error: unknown): string {
   return problem?.message ?? problem?.detail ?? problem?.title ?? GENERIC_ERROR_MESSAGE
 }
 
+/** Código do backend quando o limite de tentativas é atingido (login, redefinição, convites). */
+export const TOO_MANY_REQUESTS_CODE = 'MUITAS_TENTATIVAS'
+
+/** O backend bloqueou por excesso de tentativas (HTTP 429 ou `MUITAS_TENTATIVAS`). */
+export function isTooManyRequests(error: unknown): boolean {
+  if (isAxiosError(error) && error.response?.status === 429) return true
+  return getProblemDetail(error)?.code === TOO_MANY_REQUESTS_CODE
+}
+
+/** Segundos do cabeçalho `Retry-After`, quando presente e válido. */
+export function getRetryAfterSeconds(error: unknown): number | undefined {
+  if (!isAxiosError(error)) return undefined
+  const raw = error.response?.headers?.['retry-after']
+  const seconds = Number(raw)
+  return raw != null && Number.isFinite(seconds) && seconds >= 0 ? seconds : undefined
+}
+
+/**
+ * Mensagem para o 429: diz quanto tempo esperar quando o `Retry-After` chega, senão usa a mensagem
+ * do backend ("Muitas tentativas. Aguarde alguns minutos e tente de novo.").
+ */
+export function tooManyRequestsMessage(error: unknown): string {
+  const seconds = getRetryAfterSeconds(error)
+  if (seconds && seconds > 0) {
+    const minutes = Math.ceil(seconds / 60)
+    return `Muitas tentativas. Tente de novo em cerca de ${minutes} ${minutes === 1 ? 'minuto' : 'minutos'}.`
+  }
+  return getErrorMessage(error)
+}
+
 /** `oabRegistrations[0].number` → `oabRegistrations`: permite mapear listas pelo nome base. */
 function baseField(field: string) {
   return field.replace(/[[.].*$/, '')

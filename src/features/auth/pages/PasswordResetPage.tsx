@@ -4,7 +4,11 @@ import { useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { Link } from 'react-router'
 
-import { applyProblemDetailToForm } from '@/shared/api/problem-detail'
+import {
+  applyProblemDetailToForm,
+  isTooManyRequests,
+  tooManyRequestsMessage,
+} from '@/shared/api/problem-detail'
 import { FormError } from '@/shared/components/form/FormError'
 import { FormTextField } from '@/shared/components/form/FormTextField'
 import { Alert, AlertDescription, AlertTitle } from '@/shared/components/ui/alert'
@@ -30,7 +34,12 @@ export function PasswordResetPage() {
     try {
       await passwordReset.mutateAsync(values)
     } catch (error) {
-      setFormError(applyProblemDetailToForm(error, form.setError))
+      // 429: o backend passou a limitar os pedidos de redefinição (antes a resposta era sempre 202).
+      setFormError(
+        isTooManyRequests(error)
+          ? tooManyRequestsMessage(error)
+          : applyProblemDetailToForm(error, form.setError),
+      )
     }
   })
 

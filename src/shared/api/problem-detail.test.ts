@@ -5,13 +5,16 @@ import {
   applyProblemDetailToForm,
   GENERIC_ERROR_MESSAGE,
   getProblemDetail,
+  getRetryAfterSeconds,
   isProblemDetail,
+  isTooManyRequests,
+  tooManyRequestsMessage,
   type ProblemDetail,
 } from './problem-detail'
 
-function axiosErrorWith(data: unknown, status = 400) {
+function axiosErrorWith(data: unknown, status = 400, headers: Record<string, string> = {}) {
   const config = { headers: new AxiosHeaders() }
-  const response = { data, status, statusText: '', headers: {}, config } as AxiosResponse
+  const response = { data, status, statusText: '', headers, config } as AxiosResponse
   return new AxiosError('Request failed', 'ERR_BAD_REQUEST', config, null, response)
 }
 
@@ -127,5 +130,44 @@ describe('applyProblemDetailToForm', () => {
     const setError = vi.fn()
     expect(applyProblemDetailToForm(new Error('rede'), setError)).toBe(GENERIC_ERROR_MESSAGE)
     expect(setError).not.toHaveBeenCalled()
+  })
+})
+
+describe('limite de tentativas (429)', () => {
+  it('reconhece pelo status 429 e pelo código MUITAS_TENTATIVAS', () => {
+    expect(isTooManyRequests(axiosErrorWith(null, 429))).toBe(true)
+    expect(isTooManyRequests(axiosErrorWith({ status: 400, code: 'MUITAS_TENTATIVAS' }, 400))).toBe(
+      true,
+    )
+    expect(isTooManyRequests(axiosErrorWith({ status: 401 }, 401))).toBe(false)
+    expect(isTooManyRequests(new Error('rede'))).toBe(false)
+  })
+
+  it('lê o Retry-After quando válido', () => {
+    expect(getRetryAfterSeconds(axiosErrorWith(null, 429, { 'retry-after': '120' }))).toBe(120)
+    expect(getRetryAfterSeconds(axiosErrorWith(null, 429))).toBeUndefined()
+    expect(
+      getRetryAfterSeconds(axiosErrorWith(null, 429, { 'retry-after': 'abc' })),
+    ).toBeUndefined()
+  })
+
+  it('monta a mensagem com os minutos do Retry-After, arredondando para cima', () => {
+    expect(tooManyRequestsMessage(axiosErrorWith(null, 429, { 'retry-after': '60' }))).toBe(
+      'Muitas tentativas. Tente de novo em cerca de 1 minuto.',
+    )
+    expect(tooManyRequestsMessage(axiosErrorWith(null, 429, { 'retry-after': '150' }))).toBe(
+      'Muitas tentativas. Tente de novo em cerca de 3 minutos.',
+    )
+  })
+
+  it('sem Retry-After, usa a mensagem do backend', () => {
+    expect(
+      tooManyRequestsMessage(
+        axiosErrorWith(
+          { status: 429, code: 'MUITAS_TENTATIVAS', message: 'Muitas tentativas.' },
+          429,
+        ),
+      ),
+    ).toBe('Muitas tentativas.')
   })
 })

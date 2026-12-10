@@ -9,6 +9,8 @@ import {
   applyProblemDetailToForm,
   getErrorMessage,
   getProblemDetail,
+  isTooManyRequests,
+  tooManyRequestsMessage,
 } from '@/shared/api/problem-detail'
 import { FormError } from '@/shared/components/form/FormError'
 import { FormTextField } from '@/shared/components/form/FormTextField'
@@ -56,6 +58,11 @@ export function LoginPage() {
         return
       }
       setUnconfirmed(null)
+      // Limite de tentativas (429): diz quanto esperar, sem marcar os campos como inválidos.
+      if (isTooManyRequests(error)) {
+        setFormError(tooManyRequestsMessage(error))
+        return
+      }
       if (isAxiosError(error) && error.response?.status === 401) {
         setFormError(getErrorMessage(error))
         return
