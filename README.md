@@ -6,7 +6,7 @@ Este repositório contém **a base do frontend**: ambiente, ferramentas e infrae
 
 Requisitos, ADRs e táticas arquiteturais estão em [`iuryyxd/MATA62-Veridt`](https://github.com/iuryyxd/MATA62-Veridt). As telas finais vêm do [Figma do Veridt](https://www.figma.com/design/D4vDhuk1DBAJY9knexl7Hs/Veridt?node-id=0-1); o tema foi centralizado em `src/index.css` para facilitar a troca.
 
-> **Estado atual:** ambiente configurado, rotas e layouts prontos e o fluxo de autenticação (cadastro, login, recuperação e redefinição de senha, logout) ligado ao backend real (branch `desenv`, ver [Integração com o backend](#integração-com-o-backend)) e também aos mocks. O visual segue o Figma (cor `#0F7C69`, telas públicas divididas e barra lateral verde). A compra de créditos (pacotes, faturamento, Pix e Mercado Pago), o histórico de compras e a lista dos registros (filtros, detalhes com os hashes, relatório e download) funcionam contra os mocks. Na captura, o formulário de Novo Registro (com custo e saldo) abre o navegador remoto simulado (abrindo, site fora do ar e pronto), com captura de tela, gravação com cronômetro, conclusão (diálogo com o número do registro e "Ver registro"), falha ("Tentar novamente") e cancelamento (ver [Rotas](#rotas) e o [planejamento](docs/planejamento/telas-captura-e-registros.md)).
+> **Estado atual:** ambiente configurado, rotas e layouts prontos e todos os módulos do backend (`identity`, `organization`, `credits`, `capture`, `records`) integrados na branch `desenv`, que está completa (ver [Integração com o backend](#integração-com-o-backend)). Cada tela funciona tanto contra o backend real quanto contra os mocks. O fluxo de autenticação (cadastro, login, recuperação e redefinição de senha, confirmação de e-mail, logout) e a organização (membros, convites, escritórios, auditoria) estão ligados. O visual segue o Figma (cor `#0F7C69`, telas públicas divididas e barra lateral verde). A compra de créditos (pacotes, faturamento, Pix e Mercado Pago), o histórico de compras e a lista dos registros (filtros, detalhes com os hashes, relatório e download) funcionam. Na captura, o formulário de Novo Registro (com custo e saldo) abre o navegador remoto (abrindo, site fora do ar e pronto), com captura de tela, gravação com cronômetro, conclusão (diálogo com o número do registro e "Ver registro"), falha ("Tentar novamente") e cancelamento (ver [Rotas](#rotas) e o [planejamento](docs/planejamento/telas-captura-e-registros.md)).
 >
 > O que foi entregue em cada sprint está em [`docs/sprints/`](docs/sprints/): [Sprint 1](docs/sprints/sprint-1.md), [Sprint 2](docs/sprints/sprint-2.md).
 
@@ -60,7 +60,7 @@ Segue o Figma "Compra Créditos" numa única tela (`PurchasePage`), em vez das t
 
 8. **Histórico de compras** (`/creditos/historico`): lista os pedidos da organização ativa por `GET /api/credits/payments?page=&size=` (data, pacote, método, créditos, valor e status), do mais recente para o mais antigo, com paginação na URL (`?pagina=`) e estados de carregando, vazio e erro com nova tentativa. O link "Histórico de compras" fica no cabeçalho da tela de compra. Por contrato, o fluxo é o de concessões, não de compras.
 
-### Contrato de créditos (backend, branch `feature/credits`)
+### Contrato de créditos (backend, módulo `credits` no `desenv`)
 
 | Método | Caminho                                 | Corpo                                             | Resposta                                                                                                                  |
 | ------ | --------------------------------------- | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
@@ -110,7 +110,7 @@ Seguem o Figma "Lista dos Registros" e "Lista dos Registros - Detalhes", mais os
 - **Ancoragem**: o campo "Ancoragem" mostra "Ancorado" (com o horário), "Pendente" ou "—". Enquanto está pendente, o detalhe é consultado a cada 15 s até a ancoragem chegar.
 - **Relatório e ZIP**: "Gerar relatório" baixa o PDF do backend e só fica disponível com o registro ancorado. Se o backend ainda responder `RELATORIO_PENDENTE`, aparece um aviso e o registro é recarregado. "Fazer download (.zip)" fica disponível com o registro concluído; antes da ancoragem, um aviso explica que o pacote ainda não traz o relatório nem as provas. Se qualquer download voltar `INTEGRIDADE_VIOLADA`, a tela mostra um alerta e desliga os dois botões. Os dois exigem a permissão `EXPORTAR_REGISTROS`.
 
-### Contrato provisório de registros
+### Contrato de registros
 
 | Método | Caminho                    | Parâmetros                                                 | Resposta                                                                                     |
 | ------ | -------------------------- | ---------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
@@ -173,8 +173,7 @@ cp .env.example .env
 
 Resumo (detalhes em [Integração com o backend](#integração-com-o-backend)):
 
-1. No repositório do backend, use a branch `feature/identity-me` (ou o `desenv`, quando ela for integrada), crie o `.env` a partir do `.env.example` com `RESET_URL=http://localhost:5173/redefinir-senha` e suba tudo com `docker compose up --build`.
-   Para a confirmação de e-mail, use a branch `feature/email-confirmation` e acrescente `CONFIRMATION_URL=http://localhost:5173/confirmar-email` (na porta 3000, pelo Compose, o padrão já serve).
+1. No repositório do backend, use a branch `desenv` (todos os módulos já integrados), crie o `.env` a partir do `.env.example` com `RESET_URL=http://localhost:5173/redefinir-senha` e `CONFIRMATION_URL=http://localhost:5173/confirmar-email`, e suba tudo com `docker compose up --build` (na porta 3000, pelo Compose, os padrões já servem).
 2. No `.env` deste repositório, deixe `VITE_ENABLE_MOCKS=false` e rode:
 
 ```bash
@@ -202,7 +201,7 @@ Os dados dos mocks ficam só na memória da página: ao recarregar, os cadastros
 
 ## Integração com o backend
 
-O frontend segue o backend da branch `desenv` (sprint 1: módulo `identity`, REQ 01–04).
+O frontend segue o backend da branch `desenv`, que está completa: módulos `identity` (REQ 01–04), `organization`, `credits` (REQ 05–07), `capture` (REQ 08–11) e `records` (REQ 12–15), além das correções do pentest (throttle de login e recuperação de senha, cookie `Secure`).
 
 ### Como subir
 
@@ -210,19 +209,17 @@ Pré-requisito: Docker Desktop. Não é preciso instalar Java: o `Dockerfile` do
 
 ```bash
 cd ../MATA62---ENGENHARIA-DE-SOFTWARE-I
-git switch feature/identity-me
+git switch desenv
 cp .env.example .env
 ```
 
-No `.env` do backend, defina `POSTGRES_PASSWORD`, `S3_SECRET_KEY` e `RESET_URL=http://localhost:5173/redefinir-senha`. Depois:
+No `.env` do backend, defina `POSTGRES_PASSWORD`, `S3_SECRET_KEY`, `RESET_URL=http://localhost:5173/redefinir-senha` e `CONFIRMATION_URL=http://localhost:5173/confirmar-email`. Depois:
 
 ```bash
 docker compose up --build
 ```
 
 Com o backend em `http://localhost:8080` e `VITE_ENABLE_MOCKS=false`, rode `pnpm dev` aqui e abra `http://localhost:5173`. Os e-mails de recuperação de senha e de confirmação aparecem no Mailpit, em `http://localhost:8025`.
-
-Para a confirmação de e-mail, use a branch `feature/email-confirmation` do backend (ainda não integrada ao `desenv`) e defina no `.env` dele `CONFIRMATION_URL=http://localhost:5173/confirmar-email`.
 
 ### Contrato de autenticação
 
@@ -238,36 +235,36 @@ Para a confirmação de e-mail, use a branch `feature/email-confirmation` do bac
 | `POST` | `/api/auth/email-confirmation/resend`  | `email`                                                            | 202 (sempre) / 400                                             |
 | `GET`  | `/api/me`                              | —                                                                  | 200 `UserResponse` / 401 `NAO_AUTENTICADO`                     |
 
-- **`GET /api/me` ainda não está no `desenv`.** Foi escrito na branch `feature/identity-me` do backend (commit local, falta abrir o PR). Sem ele, o app não sabe quem está logado e volta sempre para o login.
-- **Confirmação de e-mail** (branch `feature/email-confirmation`): a conta nasce sem o e-mail confirmado e o login responde 403 `EMAIL_NAO_CONFIRMADO` (só com a senha certa; senha errada continua 401). Por isso o cadastro não entra sozinho: mostra "Confirme seu e-mail", com o endereço, a validade de 24 h e "Reenviar e-mail". O link do e-mail abre `/confirmar-email?token=…`, que faz **um** `POST` ao montar (nunca `GET` nem loader, para antivírus que abrem links não confirmarem a conta), tira o token da URL com `replace` e não o mostra em nenhuma mensagem. O reenvio responde sempre 202 e a tela mostra sempre a mesma mensagem, sem revelar se o e-mail existe; o botão fica 60 s desativado, com contagem regressiva. Redefinir a senha também confirma o e-mail. O interceptor não mostra o toast "Acesso negado" no 403 `EMAIL_NAO_CONFIRMADO` (o de CSRF vem com `ACESSO_NEGADO`). O backend apaga contas não confirmadas depois de 7 dias (`UNCONFIRMED_ACCOUNT_RETENTION`).
+- **`GET /api/me`** já está no `desenv`: o app descobre quem está logado por ele e, sem sessão, volta para o login.
+- **Confirmação de e-mail** (no `desenv`): a conta nasce sem o e-mail confirmado e o login responde 403 `EMAIL_NAO_CONFIRMADO` (só com a senha certa; senha errada continua 401). Por isso o cadastro não entra sozinho: mostra "Confirme seu e-mail", com o endereço, a validade de 24 h e "Reenviar e-mail". O link do e-mail abre `/confirmar-email?token=…`, que faz **um** `POST` ao montar (nunca `GET` nem loader, para antivírus que abrem links não confirmarem a conta), tira o token da URL com `replace` e não o mostra em nenhuma mensagem. O reenvio responde sempre 202 e a tela mostra sempre a mesma mensagem, sem revelar se o e-mail existe; o botão fica 60 s desativado, com contagem regressiva. Redefinir a senha também confirma o e-mail. O interceptor não mostra o toast "Acesso negado" no 403 `EMAIL_NAO_CONFIRMADO` (o de CSRF vem com `ACESSO_NEGADO`). O backend apaga contas não confirmadas depois de 7 dias (`UNCONFIRMED_ACCOUNT_RETENTION`).
 - **Login devolve 204 sem corpo.** Depois dele o app renova o token CSRF (o Spring troca o token ao autenticar) e busca o usuário em `GET /api/me`.
 - **`UserResponse`** traz `id`, `fullName`, `email`, `type`, `oabRegistrations` e `createdAt`. Não traz CPF nem saldo de créditos: o saldo vem de `GET /api/credits/balance` (ver [Compra de créditos](#compra-de-créditos-req-0507)).
 - **OAB:** cada linha da lista vira uma inscrição `{ number, state, type }` em `oabRegistrations`. A tela aplica as regras do `OabValidator` do backend: ao menos uma para advogado, no máximo 30, sem repetidas (zeros à esquerda contam como o mesmo número) e só uma principal.
 - **Senha:** de 8 a 128 caracteres, com letra, número e símbolo (`PasswordPolicy` do backend). O cadastro e a redefinição validam a mesma regra antes de enviar.
 - **Erros:** o backend responde com `ErrorResponse` (`{ timestamp, status, code, message, errors[{ field, message }] }`), não com `ProblemDetail`. O `applyProblemDetailToForm` aceita os dois formatos. Erros de uma inscrição (`oabRegistrations[1].number`) vão para a linha certa, pelo `resolveField`, e erros sem `errors[]` (409 `EMAIL_JA_CADASTRADO`, `CPF_JA_CADASTRADO`, `OAB_JA_CADASTRADA`) vão para o campo certo pelo `code`.
-- **Créditos** existem na branch `feature/credits` do backend (ainda não integrada ao `desenv`). **Captura e registros** ainda não existem no backend: com `VITE_ENABLE_MOCKS=false`, a lista dos registros mostra "Não foi possível carregar os registros".
+- **Créditos, captura e registros** já estão no `desenv` (módulos `credits`, `capture` e `records`): com `VITE_ENABLE_MOCKS=false`, as telas de compra, captura ao vivo e registros funcionam contra o backend real.
 
 ## Rotas
 
-| Rota                               | Tela                                               | Acesso      | Estado                         |
-| ---------------------------------- | -------------------------------------------------- | ----------- | ------------------------------ |
-| `/login`                           | Login                                              | pública     | pronta                         |
-| `/cadastro`                        | Cadastro (advogado ou usuário comum)               | pública     | pronta                         |
-| `/recuperar-senha`                 | Solicitar recuperação de senha                     | pública     | pronta                         |
-| `/redefinir-senha?token=`          | Nova senha (link do e-mail do backend)             | pública¹    | pronta                         |
-| `/confirmar-email?token=`          | Confirmação do e-mail (link do e-mail do backend)  | pública¹    | pronta                         |
-| `/convite?token=`                  | Aceite do convite ou cadastro pelo convite         | pública¹    | pronta                         |
-| `/`                                | Redireciona para `/registros`                      | autenticada | pronta                         |
-| `/creditos`                        | Compra: pacotes, faturamento e pagamento           | autenticada | pronta (mocks)                 |
-| `/creditos/checkout/:pacoteId`     | A mesma tela, com o pacote já escolhido            | autenticada | pronta (mocks)                 |
-| `/creditos/pagamento/:pagamentoId` | Status do pagamento (retorno do Mercado Pago, Pix) | autenticada | pronta (mocks)                 |
-| `/creditos/historico`              | Histórico de compras (pacote, valor e status)      | autenticada | pronta (mocks)                 |
-| `/capturas/nova`                   | Novo registro: título, URL, custo e saldo          | autenticada | pronta (mocks)                 |
-| `/capturas/:id/sessao`             | Navegador remoto ao vivo                           | autenticada | abrindo, erro e pronto (mocks) |
-| `/registros`                       | Lista: busca, filtros e paginação na URL           | autenticada | pronta (mocks)                 |
-| `/registros/:id`                   | A lista com o painel de detalhes, relatório e ZIP  | autenticada | pronta (mocks)                 |
-| `/organizacao`                     | Membros e convites (só administrador)              | autenticada | pronta                         |
-| `*`                                | 404                                                | —           | pronta                         |
+| Rota                               | Tela                                               | Acesso      | Estado |
+| ---------------------------------- | -------------------------------------------------- | ----------- | ------ |
+| `/login`                           | Login                                              | pública     | pronta |
+| `/cadastro`                        | Cadastro (advogado ou usuário comum)               | pública     | pronta |
+| `/recuperar-senha`                 | Solicitar recuperação de senha                     | pública     | pronta |
+| `/redefinir-senha?token=`          | Nova senha (link do e-mail do backend)             | pública¹    | pronta |
+| `/confirmar-email?token=`          | Confirmação do e-mail (link do e-mail do backend)  | pública¹    | pronta |
+| `/convite?token=`                  | Aceite do convite ou cadastro pelo convite         | pública¹    | pronta |
+| `/`                                | Redireciona para `/registros`                      | autenticada | pronta |
+| `/creditos`                        | Compra: pacotes, faturamento e pagamento           | autenticada | pronta |
+| `/creditos/checkout/:pacoteId`     | A mesma tela, com o pacote já escolhido            | autenticada | pronta |
+| `/creditos/pagamento/:pagamentoId` | Status do pagamento (retorno do Mercado Pago, Pix) | autenticada | pronta |
+| `/creditos/historico`              | Histórico de compras (pacote, valor e status)      | autenticada | pronta |
+| `/capturas/nova`                   | Novo registro: título, URL, custo e saldo          | autenticada | pronta |
+| `/capturas/:id/sessao`             | Navegador remoto ao vivo                           | autenticada | pronta |
+| `/registros`                       | Lista: busca, filtros e paginação na URL           | autenticada | pronta |
+| `/registros/:id`                   | A lista com o painel de detalhes, relatório e ZIP  | autenticada | pronta |
+| `/organizacao`                     | Membros e convites (só administrador)              | autenticada | pronta |
+| `*`                                | 404                                                | —           | pronta |
 
 - ¹ `/redefinir-senha`, `/confirmar-email` e `/convite` abrem mesmo com sessão ativa, porque o link chega por e-mail. Redefinir a senha encerra todas as sessões do usuário no backend.
 - As rotas autenticadas ficam sob o `RequireAuth`, que consulta `GET /api/me`. Sem sessão (401), ele redireciona para `/login?redirect=<rota>`.
@@ -319,7 +316,7 @@ pnpm exec playwright install chromium   # só na primeira vez
 pnpm e2e
 ```
 
-Para o E2E contra o backend real (cadastro → link de confirmação lido no Mailpit → login → Pix → "Simular aprovação" → status aprovado → saldo sobe → e-mail "Compra de créditos confirmada"), suba o backend da branch `feature/credits` com `docker compose up --build` e rode `pnpm e2e:real`. Ele cria contas e pedidos de verdade no banco de desenvolvimento. `e2e/real-backend/organization.real.spec.ts` cria um escritório pelo seletor, convida uma pessoa sem conta e outra com conta, cadastra a primeira e faz a segunda aceitar pelos links do Mailpit, muda um papel e remove um membro (a sessão da pessoa removida cai). `e2e/real-backend/audit.real.spec.ts` verifica a cadeia de auditoria e confere a exportação NDJSON. `e2e/real-backend/contract-credits.real.spec.ts` fica desligado: só roda com `E2E_CREDITS_CONTRACT=true` contra uma instalação dedicada (o backend recusa `PAYMENT_PROVIDER=contract` no modo compartilhado, e o dedicado exige banco próprio, assinatura `REMOTE` e TSA RFC 3161). `e2e/real-backend/capture.real.spec.ts` compra créditos, faz uma captura de tela de `https://example.com/` (cobra 1 crédito, espera "Ancorado" e baixa o PDF e o ZIP) e uma gravação (cobra 2 créditos, clica, rola e para). Para ele, o backend precisa aceitar a origem do front no WebSocket: suba com `CAPTURE_ALLOWED_ORIGINS="http://localhost:3000,http://localhost:5174"` e com o `.env` atualizado a partir do `.env.example` (sem `APP_DB_PASSWORD`, o backend reinicia em loop).
+Para o E2E contra o backend real (cadastro → link de confirmação lido no Mailpit → login → Pix → "Simular aprovação" → status aprovado → saldo sobe → e-mail "Compra de créditos confirmada"), suba o backend da branch `desenv` com `docker compose up --build` e rode `pnpm e2e:real`. Ele cria contas e pedidos de verdade no banco de desenvolvimento. `e2e/real-backend/organization.real.spec.ts` cria um escritório pelo seletor, convida uma pessoa sem conta e outra com conta, cadastra a primeira e faz a segunda aceitar pelos links do Mailpit, muda um papel e remove um membro (a sessão da pessoa removida cai). `e2e/real-backend/audit.real.spec.ts` verifica a cadeia de auditoria e confere a exportação NDJSON. `e2e/real-backend/contract-credits.real.spec.ts` fica desligado: só roda com `E2E_CREDITS_CONTRACT=true` contra uma instalação dedicada (o backend recusa `PAYMENT_PROVIDER=contract` no modo compartilhado, e o dedicado exige banco próprio, assinatura `REMOTE` e TSA RFC 3161). `e2e/real-backend/capture.real.spec.ts` compra créditos, faz uma captura de tela de `https://example.com/` (cobra 1 crédito, espera "Ancorado" e baixa o PDF e o ZIP) e uma gravação (cobra 2 créditos, clica, rola e para). Para ele, o backend precisa aceitar a origem do front no WebSocket: suba com `CAPTURE_ALLOWED_ORIGINS="http://localhost:3000,http://localhost:5174"` e com o `.env` atualizado a partir do `.env.example` (sem `APP_DB_PASSWORD`, o backend reinicia em loop).
 
 - **Vitest** (`jsdom`): setup em `src/test/setup.ts` com `@testing-library/jest-dom` e o servidor MSW (`onUnhandledFrame: 'error'`). Cobre os validadores (CPF, CEP, telefone, OAB/UF), a formatação, o `applyProblemDetailToForm`, o interceptor HTTP, o formulário de cadastro (a OAB só aparece e só é exigida para advogado; o formato `número/UF`; várias inscrições com tipo, repetidas, duas principais e remoção; a política de senha; o corpo enviado à API; erros de campo e conflitos 409 do backend), a redefinição de senha pelo link do e-mail, a confirmação de e-mail (os estados de `/confirmar-email`, um POST só no StrictMode, o token fora da URL, o 403 no login e o bloqueio de 60 s do reenvio), o login (incluindo o bloqueio de _open redirect_), o `RequireAuth`, a captura (contrato contra os mocks, `useCaptureSocket` com o WebSocket simulado, o formulário de Novo Registro com custo, saldo, 402 e erros do backend), os registros (API, lista, filtros, paginação, painel, relatório e download) e a compra de créditos (schema de faturamento, pacote pré-escolhido pela URL, Pix fictício com `Idempotency-Key` e aprovação, a mesma chave devolvendo o pedido com 200, chave nova quando o pedido muda, Mercado Pago, 400 `billing.*` e 422 `PACOTE_INDISPONIVEL`, o saldo em `/api/credits/balance`, a tela de status com os status em português, um status desconhecido sem quebrar a página e "Simular pagamento" só com a variável ligada) e o histórico de compras (lista ordenada, estado vazio e erro com nova tentativa). Como o jsdom não implementa `ResizeObserver` nem as APIs de ponteiro usadas pelo Radix, o setup define stubs mínimos.
 - **Playwright** (sobe o app com `VITE_ENABLE_MOCKS=true`): `e2e/smoke.spec.ts` testa rota protegida sem sessão → login com `redirect`, e cadastrar → "Confirme seu e-mail" → abrir o link → entrar → layout autenticado (com o saldo e o storage vazio) → sair; `e2e/credits.spec.ts` compra o pacote Médio com Pix, usa "Simular aprovação" e confere o saldo atualizado; `e2e/capture.spec.ts` faz um registro do começo ao fim (novo registro → site aberto → captura de tela → gravação → concluir → diálogo → painel do registro → lista) e o caso do site fora do ar (nada cobrado, volta ao formulário preenchido); `e2e/mobile.spec.ts` percorre login, lista, detalhes, novo registro, sessão e compra em 375 px e falha se alguma tela rolar para o lado; `e2e/email-confirmation.spec.ts` cobre o 403 no login com o reenvio, o link de confirmação (um POST só) e o link inválido pelo teclado, e confere as telas em 375 px; `e2e/keyboard.spec.ts` abre o painel de detalhes com Enter e confere que o foco entra no painel e volta para o link ao fechar.
@@ -472,20 +469,19 @@ Registradas porque a especificação original conflitava com as versões atuais 
 
 ## Pendências a combinar com o backend
 
-Já resolvidas no `desenv`: prefixo `/api`, CSRF para SPA (`csrf.spa()` + `GET /api/auth/csrf`), login em JSON com 401 em JSON, erros de validação com `errors[{ field, message }]` e o formato da OAB (`oabRegistrations`).
+Já resolvidas no `desenv`: prefixo `/api`, CSRF para SPA (`csrf.spa()` + `GET /api/auth/csrf`), login em JSON com 401 em JSON, erros de validação com `errors[{ field, message }]`, o formato da OAB (`oabRegistrations`), `GET /api/me`, a confirmação de e-mail, os módulos `credits`, `capture` (WebSocket em `/api/captures/{id}/live`) e `records`, o throttle de login e recuperação de senha (HTTP 429 `MUITAS_TENTATIVAS`, tratado no front) e o cookie `SESSION` com `Secure` em produção (`SESSION_COOKIE_SECURE`).
 
-1. **`GET /api/me`:** integrar a branch `feature/identity-me` (PR a abrir).
-2. Adicionar `springdoc-openapi` (linha 3.x, compatível com Spring Boot 4) e expor `/v3/api-docs`, para gerar o cliente com o orval.
-3. `RESET_URL` apontando para o frontend: o padrão do `compose.yaml` e do `application.properties` é `http://localhost:8080/redefinir-senha`, mas a tela fica no frontend (`http://localhost:5173/redefinir-senha` em dev; em produção, o endereço do nginx).
-4. O cookie `SESSION` com `HttpOnly`, `SameSite=Lax` e `Secure` em produção.
-5. ~~Endpoint WebSocket da captura~~: resolvido em `/api/captures/{id}/live`.
-6. `server.forward-headers-strategy=native` (ou `framework`) no `application.properties`, para o Spring respeitar o `X-Forwarded-Proto`/`X-Forwarded-For` enviados pelo nginx. Sem isso, o cookie `Secure`, os redirects e o IP registrado na trilha de auditoria saem errados atrás do proxy.
-7. **Créditos:** integrar a branch `feature/credits` ao `desenv`; provedor real (Pix e Checkout Pro do Mercado Pago, com `back_urls` apontando para `/creditos/pagamento/{id}`); webhook do Mercado Pago com assinatura verificada e fora do CSRF; expiração do Pix (hoje nenhum pedido vira `EXPIRADO`).
+Ainda em aberto:
+
+1. Adicionar `springdoc-openapi` (linha 3.x, compatível com Spring Boot 4) e expor `/v3/api-docs`, para gerar o cliente com o orval. Até lá, os endpoints seguem escritos à mão em `features/*/api/`.
+2. `RESET_URL` apontando para o frontend: o padrão do `compose.yaml` e do `application.properties` ainda é `http://localhost:8080/redefinir-senha`, mas a tela fica no frontend (`http://localhost:5173/redefinir-senha` em dev; em produção, o endereço do nginx). Defina `RESET_URL` no `.env` do backend.
+3. `server.forward-headers-strategy=native` (ou `framework`) no `application.properties`, para o Spring respeitar o `X-Forwarded-Proto`/`X-Forwarded-For` enviados pelo nginx. Sem isso, o cookie `Secure`, os redirects e o IP registrado na trilha de auditoria saem errados atrás do proxy.
+4. **Edição de perfil:** o backend não tem endpoint para atualizar os dados da conta (`PUT /api/me` ou equivalente), então a tela de perfil continua um stub.
+5. **Créditos — provedor real:** Pix e Checkout Pro do Mercado Pago com `back_urls` apontando para `/creditos/pagamento/{id}`, webhook com assinatura verificada e fora do CSRF, e expiração do Pix (hoje nenhum pedido vira `EXPIRADO`).
 
 ## Próximos passos
 
-- Abrir o PR do `GET /api/me` no backend e, quando houver OpenAPI, trocar `features/auth/api/` pelo cliente gerado pelo orval.
-- Créditos: se o time quiser, preencher o endereço de faturamento pelo CEP (via backend, para não abrir o `connect-src` da CSP). A tela de histórico de compras (`GET /api/credits/payments`) já existe em `/creditos/historico`.
-- Captura (REQ 09–11): a sessão ao vivo na mesma página do formulário, gravação, capturas de tela, conclusão e falha (tasks C3 a C5 do planejamento).
-- Registros: ligar ao backend quando o módulo `records` existir.
+- Quando o backend expor OpenAPI, trocar os endpoints escritos à mão de `features/*/api/` pelo cliente gerado pelo orval.
+- Edição de perfil: implementar a tela quando o backend tiver o endpoint de atualização da conta.
+- Créditos: ligar ao provedor real (Pix e Checkout Pro) e, se o time quiser, preencher o endereço de faturamento pelo CEP (via backend, para não abrir o `connect-src` da CSP).
 - Conferir os tokens de `src/index.css` com as variáveis do Figma quando houver acesso de edição.
