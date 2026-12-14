@@ -1,8 +1,4 @@
-/**
- * Caminhos da API de autenticação (backend, módulo `identity`).
- * `me` ainda não está no `desenv`, e `emailConfirmation*` está na branch `feature/email-confirmation`:
- * ver README, "Integração com o backend".
- */
+/** Caminhos da API de autenticação e do perfil (backend, módulo `identity`). */
 export const AUTH_ENDPOINTS = {
   csrf: '/api/auth/csrf',
   login: '/api/auth/login',
@@ -14,4 +10,6 @@ export const AUTH_ENDPOINTS = {
   emailConfirmationConfirm: '/api/auth/email-confirmation/confirm',
   emailConfirmationResend: '/api/auth/email-confirmation/resend',
   me: '/api/me',
+  mePassword: '/api/me/password',
+  meOabRegistrations: '/api/me/oab-registrations',
 } as const

@@ -1,6 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useState } from 'react'
-import { Controller, useForm, useWatch, type FieldPath } from 'react-hook-form'
+import { Controller, useForm, useWatch } from 'react-hook-form'
 
 import { applyProblemDetailToForm, getProblemDetail } from '@/shared/api/problem-detail'
 import { FormError } from '@/shared/components/form/FormError'
@@ -12,6 +12,7 @@ import { CPF_MASK } from '@/shared/lib/validators'
 
 import { useRegister, useRegisterByInvitation } from '../api/auth'
 import type { User } from '../api/types'
+import { resolveOabField } from '../lib/oab-errors'
 import {
   EMAIL_MAX_LENGTH,
   FULL_NAME_MAX_LENGTH,
@@ -26,19 +27,6 @@ import { OabRegistrationsField } from './OabRegistrationsField'
 
 /** Instalação dedicada: só se cadastra pelo link do convite. */
 export const INVITE_ONLY_REGISTRATION = 'CADASTRO_SOMENTE_POR_CONVITE'
-
-/**
- * Traduz o campo do backend para o formulário:
- * `oabRegistrations[1].number` → `oabRegistrations.1.number`, `[1].state` → `.1.state`.
- */
-function resolveOabField(field: string): FieldPath<RegisterFormValues> | undefined {
-  const match = /^oabRegistrations\[(\d+)\]\.(number|state|type)$/.exec(field)
-  if (match) {
-    const index = Number(match[1])
-    return `oabRegistrations.${index}.${match[2] as 'number' | 'state' | 'type'}`
-  }
-  return field.startsWith('oabRegistrations') ? 'oabRegistrations' : undefined
-}
 
 const USER_TYPES = [
   { value: 'COMUM', label: 'Usuário Comum' },

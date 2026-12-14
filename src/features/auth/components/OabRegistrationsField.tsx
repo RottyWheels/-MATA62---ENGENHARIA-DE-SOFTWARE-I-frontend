@@ -6,6 +6,7 @@ import {
   useFormState,
   useWatch,
   type Control,
+  type FieldValues,
   type UseFormTrigger,
   type UseFormWatch,
 } from 'react-hook-form'
@@ -27,13 +28,14 @@ import {
   OAB_MAX_REGISTRATIONS,
   OAB_REGISTRATION_TYPE_LABELS,
   OAB_REGISTRATION_TYPES,
-  type RegisterFormValues,
+  type OabRegistrationsFormValues,
 } from '../schemas/auth'
 
-type Props = {
-  control: Control<RegisterFormValues>
-  trigger: UseFormTrigger<RegisterFormValues>
-  watch: UseFormWatch<RegisterFormValues>
+/** Qualquer formulário com a lista `oabRegistrations`: o cadastro e a edição do perfil. */
+type Props<T extends FieldValues & OabRegistrationsFormValues> = {
+  control: Control<T>
+  trigger: UseFormTrigger<T>
+  watch: UseFormWatch<T>
 }
 
 /** Id do campo de número gerado pelo `FormTextField` (`campo-` + nome com `-`). */
@@ -43,7 +45,12 @@ const numberInputId = (index: number) => `campo-oabRegistrations-${index}-number
  * Inscrições na OAB do advogado (o backend aceita várias: principal, suplementares
  * e de estagiário). Número (até 6 dígitos) e UF (lista) ficam em campos separados.
  */
-export function OabRegistrationsField({ control, trigger, watch }: Props) {
+export function OabRegistrationsField<T extends FieldValues & OabRegistrationsFormValues>(
+  props: Props<T>,
+) {
+  // O React Hook Form não confere caminhos num formulário genérico: o tipo de `Props`
+  // garante a lista `oabRegistrations`, e aqui o formulário é visto só por ela.
+  const { control, trigger, watch } = props as unknown as Props<OabRegistrationsFormValues>
   const { fields, append, remove } = useFieldArray({ control, name: 'oabRegistrations' })
   const registrations = useWatch({ control, name: 'oabRegistrations' })
   const { errors, isSubmitted } = useFormState({ control, name: 'oabRegistrations' })

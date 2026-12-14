@@ -1,12 +1,15 @@
 import { delay, http, HttpResponse } from 'msw'
 
 import type {
+  ChangePasswordRequest,
   ConfirmEmailRequest,
   LoginRequest,
   PasswordResetConfirmRequest,
   PasswordResetRequest,
   RegisterRequest,
   ResendConfirmationRequest,
+  UpdateOabRegistrationsRequest,
+  UpdateProfileRequest,
   User,
 } from '@/features/auth'
 import type { ProblemDetail } from '@/shared/api/problem-detail'
@@ -229,6 +232,58 @@ export const authHandlers = [
     await delay(150)
     const user = currentUser()
     if (!user) return unauthenticated()
+    return HttpResponse.json(toUser(user))
+  }),
+
+  http.patch('*/api/me', async ({ request }) => {
+    await delay()
+    const user = currentUser()
+    if (!user) return unauthenticated()
+    const { fullName } = (await request.json()) as UpdateProfileRequest
+    if (!fullName?.trim() || fullName.length > 150) {
+      return problem(400, 'DADOS_INVALIDOS', 'Dados inválidos.', [
+        { field: 'fullName', message: 'deve ter de 1 a 150 caracteres' },
+      ])
+    }
+    user.fullName = fullName.trim()
+    return HttpResponse.json(toUser(user))
+  }),
+
+  http.put('*/api/me/password', async ({ request }) => {
+    await delay()
+    const user = currentUser()
+    if (!user) return unauthenticated()
+    const { currentPassword, newPassword } = (await request.json()) as ChangePasswordRequest
+    if (currentPassword !== user.password) {
+      return problem(422, 'SENHA_ATUAL_INCORRETA', 'Senha atual incorreta.')
+    }
+    user.password = newPassword
+    return new HttpResponse(null, { status: 204 })
+  }),
+
+  http.put('*/api/me/oab-registrations', async ({ request }) => {
+    await delay()
+    const user = currentUser()
+    if (!user) return unauthenticated()
+    if (user.type !== 'ADVOGADO') {
+      return problem(422, 'INSCRICOES_SO_PARA_ADVOGADO', 'Só advogados têm inscrições na OAB.')
+    }
+    const { oabRegistrations } = (await request.json()) as UpdateOabRegistrationsRequest
+    if (oabRegistrations.length === 0) {
+      return problem(400, 'DADOS_INVALIDOS', 'Dados inválidos.', [
+        { field: 'oabRegistrations', message: 'informe ao menos uma inscrição' },
+      ])
+    }
+    const key = (o: { number: string; state: string }) => `${Number(o.number)}/${o.state}`
+    const taken = new Set(
+      [...db.users.values()]
+        .filter((u) => u.id !== user.id)
+        .flatMap((u) => u.oabRegistrations.map(key)),
+    )
+    if (oabRegistrations.some((o) => taken.has(key(o)))) {
+      return problem(409, 'OAB_JA_CADASTRADA', 'Inscrição na OAB já cadastrada em outra conta.')
+    }
+    user.oabRegistrations = oabRegistrations
     return HttpResponse.json(toUser(user))
   }),
 

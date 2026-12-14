@@ -20,6 +20,21 @@ export async function loginAsNewUser(email: string) {
   await http.post('/auth/login', { email, password })
 }
 
+/** Cria uma conta de advogado com uma inscrição principal (12345/BA) e entra com ela. */
+export async function loginAsNewLawyer(email: string) {
+  const password = 'Senha#Forte1'
+  await http.post('/auth/register', {
+    type: 'ADVOGADO',
+    fullName: 'Advogada de Teste',
+    email,
+    password,
+    cpf: '21875312609',
+    oabRegistrations: [{ number: '12345', state: 'BA', type: 'PRINCIPAL' }],
+  })
+  confirmMockEmail(email)
+  await http.post('/auth/login', { email, password })
+}
+
 /** Saldo de créditos da sessão (`GET /api/credits/balance`). */
 export async function sessionBalance() {
   const { data } = await http.get<{ balance: number }>('/credits/balance')

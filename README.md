@@ -223,20 +223,24 @@ Com o backend em `http://localhost:8080` e `VITE_ENABLE_MOCKS=false`, rode `pnpm
 
 ### Contrato de autenticação
 
-| Método | Caminho                                | Corpo                                                              | Resposta                                                       |
-| ------ | -------------------------------------- | ------------------------------------------------------------------ | -------------------------------------------------------------- |
-| `GET`  | `/api/auth/csrf`                       | —                                                                  | 204 + cookie `XSRF-TOKEN`                                      |
-| `POST` | `/api/auth/register`                   | `fullName`, `email`, `password`, `cpf`, `type`, `oabRegistrations` | 201 `UserResponse` / 400 / 409                                 |
-| `POST` | `/api/auth/login`                      | `email`, `password`                                                | 204 / 401 `CREDENCIAIS_INVALIDAS` / 403 `EMAIL_NAO_CONFIRMADO` |
-| `POST` | `/api/auth/logout`                     | —                                                                  | 204                                                            |
-| `POST` | `/api/auth/password-reset`             | `email`                                                            | 202 (sempre)                                                   |
-| `POST` | `/api/auth/password-reset/confirm`     | `token`, `newPassword`                                             | 204 / 422 `TOKEN_INVALIDO`                                     |
-| `POST` | `/api/auth/email-confirmation/confirm` | `token`                                                            | 204 / 422 `TOKEN_INVALIDO` / 400                               |
-| `POST` | `/api/auth/email-confirmation/resend`  | `email`                                                            | 202 (sempre) / 400                                             |
-| `GET`  | `/api/me`                              | —                                                                  | 200 `UserResponse` / 401 `NAO_AUTENTICADO`                     |
+| Método  | Caminho                                | Corpo                                                              | Resposta                                                       |
+| ------- | -------------------------------------- | ------------------------------------------------------------------ | -------------------------------------------------------------- |
+| `GET`   | `/api/auth/csrf`                       | —                                                                  | 204 + cookie `XSRF-TOKEN`                                      |
+| `POST`  | `/api/auth/register`                   | `fullName`, `email`, `password`, `cpf`, `type`, `oabRegistrations` | 201 `UserResponse` / 400 / 409                                 |
+| `POST`  | `/api/auth/login`                      | `email`, `password`                                                | 204 / 401 `CREDENCIAIS_INVALIDAS` / 403 `EMAIL_NAO_CONFIRMADO` |
+| `POST`  | `/api/auth/logout`                     | —                                                                  | 204                                                            |
+| `POST`  | `/api/auth/password-reset`             | `email`                                                            | 202 (sempre)                                                   |
+| `POST`  | `/api/auth/password-reset/confirm`     | `token`, `newPassword`                                             | 204 / 422 `TOKEN_INVALIDO`                                     |
+| `POST`  | `/api/auth/email-confirmation/confirm` | `token`                                                            | 204 / 422 `TOKEN_INVALIDO` / 400                               |
+| `POST`  | `/api/auth/email-confirmation/resend`  | `email`                                                            | 202 (sempre) / 400                                             |
+| `GET`   | `/api/me`                              | —                                                                  | 200 `UserResponse` / 401 `NAO_AUTENTICADO`                     |
+| `PATCH` | `/api/me`                              | `fullName`                                                         | 200 `UserResponse` / 400                                       |
+| `PUT`   | `/api/me/password`                     | `currentPassword`, `newPassword`                                   | 204 / 422 `SENHA_ATUAL_INCORRETA` / 429 `MUITAS_TENTATIVAS`    |
+| `PUT`   | `/api/me/oab-registrations`            | `oabRegistrations`                                                 | 200 `UserResponse` / 409 `OAB_JA_CADASTRADA` / 422             |
 
 - **`GET /api/me`** já está no `desenv`: o app descobre quem está logado por ele e, sem sessão, volta para o login.
 - **Confirmação de e-mail** (no `desenv`): a conta nasce sem o e-mail confirmado e o login responde 403 `EMAIL_NAO_CONFIRMADO` (só com a senha certa; senha errada continua 401). Por isso o cadastro não entra sozinho: mostra "Confirme seu e-mail", com o endereço, a validade de 24 h e "Reenviar e-mail". O link do e-mail abre `/confirmar-email?token=…`, que faz **um** `POST` ao montar (nunca `GET` nem loader, para antivírus que abrem links não confirmarem a conta), tira o token da URL com `replace` e não o mostra em nenhuma mensagem. O reenvio responde sempre 202 e a tela mostra sempre a mesma mensagem, sem revelar se o e-mail existe; o botão fica 60 s desativado, com contagem regressiva. Redefinir a senha também confirma o e-mail. O interceptor não mostra o toast "Acesso negado" no 403 `EMAIL_NAO_CONFIRMADO` (o de CSRF vem com `ACESSO_NEGADO`). O backend apaga contas não confirmadas depois de 7 dias (`UNCONFIRMED_ACCOUNT_RETENTION`).
+- **Editar Perfil** (`/perfil/editar`): cada parte salva pela sua rota. O nome vai por `PATCH /api/me`; e-mail, CPF e tipo de conta não mudam. As inscrições na OAB (só advogado) vão por `PUT /api/me/oab-registrations`, que substitui a lista inteira, com as mesmas regras e o mesmo campo do cadastro. A senha vai por `PUT /api/me/password`, com a senha atual: a sessão continua com outro ID (o app renova o token CSRF, como no login) e as outras sessões da conta são encerradas. As respostas com o usuário atualizam a query `['me']` sem nova consulta.
 - **Login devolve 204 sem corpo.** Depois dele o app renova o token CSRF (o Spring troca o token ao autenticar) e busca o usuário em `GET /api/me`.
 - **`UserResponse`** traz `id`, `fullName`, `email`, `type`, `oabRegistrations` e `createdAt`. Não traz CPF nem saldo de créditos: o saldo vem de `GET /api/credits/balance` (ver [Compra de créditos](#compra-de-créditos-req-0507)).
 - **OAB:** cada linha da lista vira uma inscrição `{ number, state, type }` em `oabRegistrations`. A tela aplica as regras do `OabValidator` do backend: ao menos uma para advogado, no máximo 30, sem repetidas (zeros à esquerda contam como o mesmo número) e só uma principal.
@@ -476,12 +480,10 @@ Ainda em aberto:
 1. Adicionar `springdoc-openapi` (linha 3.x, compatível com Spring Boot 4) e expor `/v3/api-docs`, para gerar o cliente com o orval. Até lá, os endpoints seguem escritos à mão em `features/*/api/`.
 2. `RESET_URL` apontando para o frontend: o padrão do `compose.yaml` e do `application.properties` ainda é `http://localhost:8080/redefinir-senha`, mas a tela fica no frontend (`http://localhost:5173/redefinir-senha` em dev; em produção, o endereço do nginx). Defina `RESET_URL` no `.env` do backend.
 3. `server.forward-headers-strategy=native` (ou `framework`) no `application.properties`, para o Spring respeitar o `X-Forwarded-Proto`/`X-Forwarded-For` enviados pelo nginx. Sem isso, o cookie `Secure`, os redirects e o IP registrado na trilha de auditoria saem errados atrás do proxy.
-4. **Edição de perfil:** o backend não tem endpoint para atualizar os dados da conta (`PUT /api/me` ou equivalente), então a tela de perfil continua um stub.
-5. **Créditos — provedor real:** Pix e Checkout Pro do Mercado Pago com `back_urls` apontando para `/creditos/pagamento/{id}`, webhook com assinatura verificada e fora do CSRF, e expiração do Pix (hoje nenhum pedido vira `EXPIRADO`).
+4. **Créditos — provedor real:** Pix e Checkout Pro do Mercado Pago com `back_urls` apontando para `/creditos/pagamento/{id}`, webhook com assinatura verificada e fora do CSRF, e expiração do Pix (hoje nenhum pedido vira `EXPIRADO`).
 
 ## Próximos passos
 
 - Quando o backend expor OpenAPI, trocar os endpoints escritos à mão de `features/*/api/` pelo cliente gerado pelo orval.
-- Edição de perfil: implementar a tela quando o backend tiver o endpoint de atualização da conta.
 - Créditos: ligar ao provedor real (Pix e Checkout Pro) e, se o time quiser, preencher o endereço de faturamento pelo CEP (via backend, para não abrir o `connect-src` da CSP).
 - Conferir os tokens de `src/index.css` com as variáveis do Figma quando houver acesso de edição.

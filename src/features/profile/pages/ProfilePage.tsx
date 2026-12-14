@@ -1,7 +1,6 @@
 import { CircleAlertIcon, CoinsIcon, PencilIcon, ReceiptTextIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
-import { toast } from 'sonner'
 
 import { useMe, type OabRegistration, type User } from '@/features/auth'
 import { useBalance, usePayments, type PaymentStatus } from '@/features/credits'
@@ -291,16 +290,11 @@ export function ProfilePage() {
         title="Meu Perfil"
         description="Seus dados pessoais e o saldo e as compras da organização ativa."
         actions={
-          <Button
-            variant="outline"
-            onClick={() =>
-              toast.info('Em desenvolvimento', {
-                description: 'A edição do perfil ainda não está disponível.',
-              })
-            }
-          >
-            <PencilIcon aria-hidden />
-            Editar Perfil
+          <Button asChild variant="outline">
+            <Link to="/perfil/editar">
+              <PencilIcon aria-hidden />
+              Editar Perfil
+            </Link>
           </Button>
         }
       />
