@@ -117,6 +117,13 @@ export const routes: RouteObject[] = [
                 }),
               },
               {
+                path: 'perfil/editar',
+                lazy: async () => ({
+                  Component: (await import('@/features/profile/pages/EditProfilePage'))
+                    .EditProfilePage,
+                }),
+              },
+              {
                 element: <RequirePermission permission="GERIR_ORGANIZACAO" />,
                 children: [
                   {
