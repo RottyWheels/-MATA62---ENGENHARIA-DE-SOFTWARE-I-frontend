@@ -29,6 +29,10 @@ export default defineConfig(({ mode }) => {
       // Testes de formulário simulam muita digitação; com todos os arquivos em
       // paralelo, 5 s (o padrão) é pouco. Uma asserção errada continua falhando.
       testTimeout: 15_000,
+      // Cada arquivo sobe o seu jsdom. Com um processo por núcleo (o padrão), a máquina
+      // fica sem folga e testes de arquivos diferentes estouravam o tempo ao acaso; com
+      // metade dos núcleos a suíte leva o mesmo tempo e passa sempre.
+      maxWorkers: '50%',
     },
     server: {
       port: 5173,
