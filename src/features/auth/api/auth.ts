@@ -6,6 +6,7 @@ import type { ProblemDetail } from '@/shared/api/problem-detail'
 
 import { AUTH_ENDPOINTS } from './endpoints'
 import type {
+  ChangePasswordRequest,
   ConfirmEmailRequest,
   LoginRequest,
   PasswordResetConfirmRequest,
@@ -13,6 +14,8 @@ import type {
   RegisterByInvitationRequest,
   RegisterRequest,
   ResendConfirmationRequest,
+  UpdateOabRegistrationsRequest,
+  UpdateProfileRequest,
   User,
 } from './types'
 
@@ -72,6 +75,21 @@ export const postConfirmEmail = (body: ConfirmEmailRequest) =>
 /** Sempre 202: a resposta não revela se o e-mail tem conta pendente. */
 export const postResendConfirmation = (body: ResendConfirmationRequest) =>
   customInstance<void>({ url: AUTH_ENDPOINTS.emailConfirmationResend, method: 'POST', data: body })
+
+/** Altera o nome e devolve o usuário atualizado. */
+export const patchMe = (body: UpdateProfileRequest) =>
+  customInstance<User>({ url: AUTH_ENDPOINTS.me, method: 'PATCH', data: body })
+
+/**
+ * 204. Senha atual errada: 422 `SENHA_ATUAL_INCORRETA`; muitas tentativas: 429. A sessão
+ * continua, com outro ID, e as outras sessões do usuário são encerradas.
+ */
+export const putMePassword = (body: ChangePasswordRequest) =>
+  customInstance<void>({ url: AUTH_ENDPOINTS.mePassword, method: 'PUT', data: body })
+
+/** Substitui as inscrições do advogado e devolve o usuário atualizado. */
+export const putMeOabRegistrations = (body: UpdateOabRegistrationsRequest) =>
+  customInstance<User>({ url: AUTH_ENDPOINTS.meOabRegistrations, method: 'PUT', data: body })
 
 export const getMeQueryKey = () => ['me'] as const
 
@@ -137,6 +155,31 @@ export function usePasswordResetConfirm() {
 
 export function useConfirmEmail() {
   return useMutation<void, AuthError, ConfirmEmailRequest>({ mutationFn: postConfirmEmail })
+}
+
+/** As respostas trazem o usuário atualizado: a query `['me']` recebe os dados sem nova consulta. */
+function useUpdateMe<TBody>(mutationFn: (body: TBody) => Promise<User>) {
+  const queryClient = useQueryClient()
+  return useMutation<User, AuthError, TBody>({
+    mutationFn,
+    onSuccess: (user) => queryClient.setQueryData(getMeQueryKey(), user),
+  })
+}
+
+export function useUpdateProfile() {
+  return useUpdateMe(patchMe)
+}
+
+export function useUpdateOabRegistrations() {
+  return useUpdateMe(putMeOabRegistrations)
+}
+
+export function useChangePassword() {
+  return useMutation<void, AuthError, ChangePasswordRequest>({
+    mutationFn: putMePassword,
+    // A sessão ganha outro ID; como depois do login, busca o token CSRF de novo.
+    onSuccess: () => refreshCsrf(),
+  })
 }
 
 export function useResendConfirmation() {

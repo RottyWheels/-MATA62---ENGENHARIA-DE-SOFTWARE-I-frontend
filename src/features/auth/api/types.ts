@@ -64,3 +64,19 @@ export type ConfirmEmailRequest = {
 export type ResendConfirmationRequest = {
   email: string
 }
+
+/** `PATCH /api/me`: só o nome muda. E-mail, CPF e tipo ficam como no cadastro. */
+export type UpdateProfileRequest = {
+  fullName: string
+}
+
+/** `PUT /api/me/password`: exige a senha atual. */
+export type ChangePasswordRequest = {
+  currentPassword: string
+  newPassword: string
+}
+
+/** `PUT /api/me/oab-registrations`: substitui todas as inscrições (só advogado). */
+export type UpdateOabRegistrationsRequest = {
+  oabRegistrations: OabRegistration[]
+}

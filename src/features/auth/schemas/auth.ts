@@ -2,7 +2,11 @@ import { z } from 'zod'
 
 import { isValidCpf, isValidOabNumber, isValidUf, onlyDigits } from '@/shared/lib/validators'
 
-import type { OabRegistrationType, RegisterRequest } from '../api/types'
+import type {
+  OabRegistrationType,
+  RegisterRequest,
+  UpdateOabRegistrationsRequest,
+} from '../api/types'
 
 /** Limites dos DTOs do backend (`RegisterUserRequest`, `LoginRequest`). */
 export const FULL_NAME_MAX_LENGTH = 150
@@ -27,6 +31,18 @@ const newPassword = z
   .refine((v) => /\p{L}/u.test(v), 'A senha precisa ter ao menos uma letra.')
   .refine((v) => /\p{Nd}/u.test(v), 'A senha precisa ter ao menos um número.')
   .refine((v) => /[^\p{L}\p{Nd}\s]/u.test(v), 'A senha precisa ter ao menos um símbolo.')
+
+const fullName = z
+  .string()
+  .trim()
+  .min(1, 'Informe o nome completo.')
+  .max(FULL_NAME_MAX_LENGTH, `O nome deve ter no máximo ${FULL_NAME_MAX_LENGTH} caracteres.`)
+  .refine((v) => v.split(/\s+/).length >= 2, 'Informe nome e sobrenome.')
+
+/** Nome como o backend guarda: sem espaços nas pontas nem repetidos. */
+export function normalizeFullName(value: string) {
+  return value.trim().replace(/\s+/g, ' ')
+}
 
 function passwordsMatch(data: { password: string; confirmPassword: string }, ctx: z.RefinementCtx) {
   if (data.confirmPassword && data.password !== data.confirmPassword) {
@@ -138,14 +154,22 @@ function validateOabRegistrations(registrations: OabRegistrationFormValue[], ctx
   })
 }
 
+const oabRegistration = z.object({
+  number: z.string(),
+  state: z.string(),
+  type: z.enum(OAB_REGISTRATION_TYPES),
+})
+
+/** Só as inscrições com UF válida vão para a API, com o número sem espaços. */
+function toOabRegistrations(values: OabRegistrationFormValue[]) {
+  return values.flatMap(({ number, state, type }) =>
+    isValidUf(state) ? [{ number: number.trim(), state, type }] : [],
+  )
+}
+
 const registerFields = z.object({
   type: z.enum(['ADVOGADO', 'COMUM'], { error: 'Selecione o tipo de cadastro.' }),
-  fullName: z
-    .string()
-    .trim()
-    .min(1, 'Informe o nome completo.')
-    .max(FULL_NAME_MAX_LENGTH, `O nome deve ter no máximo ${FULL_NAME_MAX_LENGTH} caracteres.`)
-    .refine((v) => v.split(/\s+/).length >= 2, 'Informe nome e sobrenome.'),
+  fullName,
   email,
   password: newPassword,
   confirmPassword: z.string().min(1, 'Confirme a senha.'),
@@ -153,9 +177,7 @@ const registerFields = z.object({
   // Inscrições na OAB, cada uma com número e UF em campos separados: só aparecem e
   // só são obrigatórias para advogado.
   oabRegistrations: z
-    .array(
-      z.object({ number: z.string(), state: z.string(), type: z.enum(OAB_REGISTRATION_TYPES) }),
-    )
+    .array(oabRegistration)
     .max(OAB_MAX_REGISTRATIONS, `Informe no máximo ${OAB_MAX_REGISTRATIONS} inscrições.`),
 })
 
@@ -193,15 +215,63 @@ export const registerDefaultValues: RegisterFormValues = {
 export function toRegisterRequest(values: RegisterFormValues): RegisterRequest {
   const request: RegisterRequest = {
     type: values.type,
-    fullName: values.fullName.trim().replace(/\s+/g, ' '),
+    fullName: normalizeFullName(values.fullName),
     email: values.email.trim().toLowerCase(),
     password: values.password,
     cpf: onlyDigits(values.cpf),
   }
   if (values.type === 'ADVOGADO') {
-    request.oabRegistrations = values.oabRegistrations.flatMap(({ number, state, type }) =>
-      isValidUf(state) ? [{ number: number.trim(), state, type }] : [],
-    )
+    request.oabRegistrations = toOabRegistrations(values.oabRegistrations)
   }
   return request
+}
+
+// ---- Meu Perfil: edição ----
+
+export const profileNameSchema = z.object({ fullName })
+
+export type ProfileNameFormValues = z.infer<typeof profileNameSchema>
+
+export const changePasswordSchema = z
+  .object({
+    currentPassword: z
+      .string()
+      .min(1, 'Informe a senha atual.')
+      .max(PASSWORD_MAX_LENGTH, `A senha deve ter no máximo ${PASSWORD_MAX_LENGTH} caracteres.`),
+    password: newPassword,
+    confirmPassword: z.string().min(1, 'Confirme a nova senha.'),
+  })
+  .superRefine((data, ctx) => {
+    passwordsMatch(data, ctx)
+    if (data.password && data.password === data.currentPassword) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['password'],
+        message: 'A nova senha deve ser diferente da atual.',
+      })
+    }
+  }, always)
+
+export type ChangePasswordFormValues = z.infer<typeof changePasswordSchema>
+
+export const changePasswordDefaultValues: ChangePasswordFormValues = {
+  currentPassword: '',
+  password: '',
+  confirmPassword: '',
+}
+
+export const oabRegistrationsSchema = z
+  .object({
+    oabRegistrations: z
+      .array(oabRegistration)
+      .max(OAB_MAX_REGISTRATIONS, `Informe no máximo ${OAB_MAX_REGISTRATIONS} inscrições.`),
+  })
+  .superRefine((data, ctx) => validateOabRegistrations(data.oabRegistrations, ctx), always)
+
+export type OabRegistrationsFormValues = z.infer<typeof oabRegistrationsSchema>
+
+export function toUpdateOabRegistrationsRequest(
+  values: OabRegistrationsFormValues,
+): UpdateOabRegistrationsRequest {
+  return { oabRegistrations: toOabRegistrations(values.oabRegistrations) }
 }
